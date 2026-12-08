@@ -314,6 +314,60 @@ EVAL_RUNS_LINE="$(tail -n 1 "$DUMMY_REPO/docs/agents/eval-runs.jsonl" 2>/dev/nul
 assert_contains "$EVAL_RUNS_LINE" '"pass": 1, "total": 2' "失敗ケースを含んでいてもeval-runs.jsonlへ追記される"
 echo '{ "status": "pass" }' > "$FIXTURES_DIR/sample/case-b/expected.json"
 
+echo "=== scenario 11b: エージェントが答えを返さなかった回は eval-runs.jsonl に記録しない（issue #939 / #943） ==="
+# WHY(2026-12-08): 認証切れで `claude -p` が 1〜2 秒で落ちた回が `pass: 0, total: 1` として残り、
+#      基準値を汚しかけた（2026-11-23）。動いていない回は「不合格」ではない（C-020）。
+#      scenario 11（答えが返って不合格 → 記録する）が対照。
+ORIGINAL_MOCK_AGENT="$(cat "$MOCK_AGENT")"
+# (a) 非ゼロ終了（認証エラー、2.1.337 以降の「検査できなかった」exit 1）
+rm -f "$DUMMY_REPO/docs/agents/eval-runs.jsonl"
+cat > "$MOCK_AGENT" <<'MOCK_EOF'
+#!/usr/bin/env bash
+cat /dev/stdin > /dev/null
+echo "Failed to authenticate: OAuth session expired" >&2
+exit 1
+MOCK_EOF
+chmod +x "$MOCK_AGENT"
+run_eval
+assert_eq "$EXIT_CODE" "1" "非ゼロ終了の回は exit 1"
+assert_contains "$ERR" "eval-runs.jsonl には記録しません" "記録しない理由を標準エラーに出す"
+if [ -e "$DUMMY_REPO/docs/agents/eval-runs.jsonl" ]; then
+  echo "  NG: エージェントが非ゼロ終了した回が記録されている: $(cat "$DUMMY_REPO/docs/agents/eval-runs.jsonl")"
+  fail=1
+else
+  echo "  OK: 非ゼロ終了の回は記録されない"
+fi
+# (b) 終了コードは 0 だが、包みが is_error: true
+rm -f "$DUMMY_REPO/docs/agents/eval-runs.jsonl"
+cat > "$MOCK_AGENT" <<'MOCK_EOF'
+#!/usr/bin/env bash
+cat /dev/stdin > /dev/null
+echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Failed to authenticate"}'
+MOCK_EOF
+chmod +x "$MOCK_AGENT"
+run_eval
+assert_eq "$EXIT_CODE" "1" "is_error: true の回は exit 1"
+assert_contains "$OUT" "is_error: true" "is_error で止めたことを報告に出す"
+if [ -e "$DUMMY_REPO/docs/agents/eval-runs.jsonl" ]; then
+  echo "  NG: is_error: true の回が記録されている: $(cat "$DUMMY_REPO/docs/agents/eval-runs.jsonl")"
+  fail=1
+else
+  echo "  OK: is_error: true の回は記録されない"
+fi
+# (c) 対照: 包みがあって is_error: false なら今までどおり採点して記録する（止めすぎていない）
+rm -f "$DUMMY_REPO/docs/agents/eval-runs.jsonl"
+cat > "$MOCK_AGENT" <<'MOCK_EOF'
+#!/usr/bin/env bash
+cat /dev/stdin > /dev/null
+echo '{"type":"result","subtype":"success","is_error":false,"structured_output":{"status":"pass"}}'
+MOCK_EOF
+chmod +x "$MOCK_AGENT"
+run_eval
+assert_eq "$EXIT_CODE" "0" "is_error: false の包みは合格として扱う"
+assert_contains "$(cat "$DUMMY_REPO/docs/agents/eval-runs.jsonl" 2>/dev/null || echo "")" '"pass": 2, "total": 2' "is_error: false の回は記録される"
+printf '%s\n' "$ORIGINAL_MOCK_AGENT" > "$MOCK_AGENT"
+chmod +x "$MOCK_AGENT"
+
 echo "=== scenario 12: EVAL_RUNS=2 で同じ fixture を 2 run 回し、run ごとの合格数とノイズ幅を記録する（issue #907） ==="
 # WHY(2026-10-24): 1 回の数字で「良くなった」と言うと、モデルの揺れを仕組みの変化と読み違える。
 #      run ごとの合格数を別に残し、pass / total は合算（読む側の pass / total が壊れない）

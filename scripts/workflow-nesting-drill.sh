@@ -85,6 +85,8 @@ OUT_SHALLOW="$(run_workflow "$SHALLOW" drill-router)"
 echo "$OUT_SHALLOW"
 
 fail=0
+# 対照（1 段）が通ったか。通っていなければ「測れていない」（記録の直前の WHY）
+measured=1
 if grep -q -i -e 'nesting' -e '入れ子' <<<"$OUT_DEEP"; then
   echo "  OK: 2 段は失敗し、理由に入れ子が出た"
 else
@@ -96,11 +98,17 @@ if grep -q -i -e 'leaf' -e 'completed' -e '成功' <<<"$OUT_SHALLOW"; then
 else
   echo "  NG: 1 段まで通らない（この環境では測れていない疑い）"
   fail=1
+  measured=0
 fi
 
 # 記録（eval と同じ台帳へ 1 行。条件と所要時間が残る）
+# WHY(対照が通らなかった回は記録しない、2026-12-08・issue #939 / #943): 1 段（通るはずの側）が
+#      通らないのは、認証切れや起動失敗で `claude -p` が動いていないときの出方でもある。
+#      その回を `pass: 0` と書くと「上限が変わった」と読めてしまう（C-020）。測れていない回は書かない。
 # shellcheck source=lib/record-eval-run.sh
-if [ -f "$SCRIPT_DIR/lib/record-eval-run.sh" ]; then
+if [ "$measured" -eq 0 ]; then
+  echo "workflow-nesting-drill: 対照（1 段）が通っていないので、この回は eval-runs.jsonl に記録しません" >&2
+elif [ -f "$SCRIPT_DIR/lib/record-eval-run.sh" ]; then
   source "$SCRIPT_DIR/lib/record-eval-run.sh"
   PASSED=2
   [ "$fail" -eq 0 ] || PASSED=0

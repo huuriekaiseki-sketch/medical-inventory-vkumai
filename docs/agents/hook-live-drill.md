@@ -204,6 +204,25 @@ JSONL（`--json`）だけでは判定できない**。止められたコマン�
 プラグインの hook だけが動く（E-100）。既定モデルが ChatGPT アカウントで拒否されるときは `-m` で
 `~/.codex/models_cache.json` に載るものを指定する（2026-10-24 は `gpt-5.6-terra`）。`--full-auto` は 0.147.0 に無い。
 
+**Codex CLI を上げたあとに読む注意（2026-12-08、issue #946。PR の原文で確認、どれも手元の 0.147.0 では未実測）**
+
+- **信頼されていない場所では、`codex exec` はプロジェクト設定と MCP サーバーを読まない**
+  （openai/codex の PR #60041「Require explicit project trust in non-interactive runs」、2026-11-07 マージ。
+  release notes では 0.169.0）。`-s workspace-write` を付けても変わらない。信頼を保存するには `--trust` を付ける
+  （`--ignore-user-config` とは併用できない）。**この手順は信頼済みの場所でプラグインの hook を測るので、
+  手順は変えなくてよい見込み**。ただし、信頼されていない clone でリポジトリの `.codex/hooks.json` を測る手順を
+  作るときは、hook が読まれていないことを「止まらなかった」と読み違えないようにする（C-025）
+- **hook の失敗を止める側に倒す `onFailure` が Codex 本体に入った**（openai/codex の PR #62831
+  「Let required hooks block continuation on failure」、2026-11-20 マージ）。command hook と MCP tool hook に
+  ハンドラ単位で書け、既定は `continue`（今までどおり通す）、`block` にすると PreToolUse の失敗でツールが動かない。
+  **入った版・書く場所（`hooks.json` か `config.toml` か）・「失敗」に timeout が含まれるかは PR に書かれておらず、
+  公式の hooks ページにも記載が無い（2026-12-08 時点）。** Codex 用の hook にはまだ付けていない
+  （`docs/plugin/KNOWN-LIMITS.md` の「Codex では hook の失敗は今も通す側に倒れる」は、付けるまでそのまま正しい）。
+  付けるときは Claude 側（issue #910）と同じく、hook を timeout させて理由文つきで止まることを実機で確かめてからにする
+- `gpt-5.6-terra` は 2026-12-02 に大半のモデル選択から外れ、2026-12-23 以降は既存スレッドが `gpt-6.1-terra` へ
+  切り替わると案内されている（changelog の要約経由で、原文は未確認）。上のコマンドの `-m` は、そのとき
+  `~/.codex/models_cache.json` に載っているものに読み替える
+
 ### 1. 止める入力と対照を 1 回ずつ走らせ、stdout と stderr を別々に残す
 
 ```bash

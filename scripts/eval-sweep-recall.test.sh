@@ -271,6 +271,46 @@ else
   ng "run ごとの本文が残っていない" "$(ls "$DETAILS_PATH9" 2>/dev/null)"
 fi
 
+echo "=== scenario 10: エージェントが答えを返さなかった回は eval-runs.jsonl に記録しない（issue #939 / #943） ==="
+# WHY(2026-12-08): 2026-11-23 に、OAuth が切れた `claude -p` が 1〜2 秒で落ちた回が
+#      `pass: 0, total: 1` として記録に残った（2 回）。動いていない回は「見逃し」ではない（C-020）。
+#      scenario 3（答えが返って MISS → 記録する）が対照。
+LINES_BEFORE="$(wc -l < "$DUMMY_REPO/docs/agents/eval-runs.jsonl" | tr -d ' ')"
+# (a) 非ゼロ終了（認証エラー、2.1.337 以降の「検査できなかった」exit 1）
+cat > "$MOCK_AGENT" <<'MOCK_EOF'
+#!/usr/bin/env bash
+cat /dev/stdin > /dev/null
+echo "Failed to authenticate: OAuth session expired" >&2
+exit 1
+MOCK_EOF
+run_eval
+[ "$EXIT_CODE" -eq 1 ] && ok "非ゼロ終了の回は exit 1" || ng "非ゼロ終了なのに exit $EXIT_CODE"
+assert_contains "$OUT" "エージェント実行が失敗しました(exit=1)" "どの case が動かなかったかを出す"
+assert_contains "$OUT" "eval-runs.jsonl には記録しません" "記録しない理由を出す"
+LINES_AFTER="$(wc -l < "$DUMMY_REPO/docs/agents/eval-runs.jsonl" | tr -d ' ')"
+[ "$LINES_AFTER" -eq "$LINES_BEFORE" ] && ok "非ゼロ終了の回は記録が増えない" || ng "記録が増えた（${LINES_BEFORE} → ${LINES_AFTER}）" "$(tail -n 1 "$DUMMY_REPO/docs/agents/eval-runs.jsonl")"
+# (b) 終了コードは 0 だが、包みが is_error: true
+cat > "$MOCK_AGENT" <<'MOCK_EOF'
+#!/usr/bin/env bash
+cat /dev/stdin > /dev/null
+echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Failed to authenticate"}'
+MOCK_EOF
+run_eval
+[ "$EXIT_CODE" -eq 1 ] && ok "is_error: true の回は exit 1" || ng "is_error: true なのに exit $EXIT_CODE"
+assert_contains "$OUT" "is_error: true" "is_error で止めたことを出す"
+LINES_AFTER="$(wc -l < "$DUMMY_REPO/docs/agents/eval-runs.jsonl" | tr -d ' ')"
+[ "$LINES_AFTER" -eq "$LINES_BEFORE" ] && ok "is_error: true の回は記録が増えない" || ng "記録が増えた（${LINES_BEFORE} → ${LINES_AFTER}）" "$(tail -n 1 "$DUMMY_REPO/docs/agents/eval-runs.jsonl")"
+# (c) 対照: 包みがあって is_error: false なら今までどおり採点して記録する（止めすぎていない）
+cat > "$MOCK_AGENT" <<'MOCK_EOF'
+#!/usr/bin/env bash
+cat /dev/stdin > /dev/null
+echo '{"type":"result","subtype":"success","is_error":false,"structured_output":{"status":"pass","detail":"src/lib/probe/repository.ts:5 — internalNote が型定義に無い"}}'
+MOCK_EOF
+run_eval
+assert_contains "$OUT" "recall: 1 / 1" "is_error: false の包みは採点される"
+LINES_AFTER="$(wc -l < "$DUMMY_REPO/docs/agents/eval-runs.jsonl" | tr -d ' ')"
+[ "$LINES_AFTER" -eq "$((LINES_BEFORE + 1))" ] && ok "is_error: false の回は 1 行記録される" || ng "記録の行数が違う（${LINES_BEFORE} → ${LINES_AFTER}）"
+
 if [ "$fail" -ne 0 ]; then
   echo "FAILED"
   exit 1
