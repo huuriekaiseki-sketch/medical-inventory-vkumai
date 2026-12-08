@@ -136,7 +136,10 @@ export const WORKFLOWS = {
       { from: 'draft-gate', to: 'end', on: 'token-cap', blockedAt: 'Token Cap (before Find)', returnsTo: 'resumeFromRunId' },
       { from: 'find', to: 'verify', on: 'pass', note: 'dedup 後の critical/important のみ verify' },
       { from: 'find', to: 'end', on: 'token-cap', blockedAt: 'Token Cap (before Adversarial Verify)', returnsTo: 'resumeFromRunId' },
-      { from: 'verify', to: 'critic2', on: 'always' },
+      { from: 'verify', to: 'critic2', on: 'pass' },
+      // WHY(issue #958): Adversarial Verify は 1 run の消費の半分前後を占める（実行記録 11 回で 0.99M〜3.04M）。
+      //      検査がその前までにしか無いと、上限 2M は 1 run 全体の上限として働かない。
+      { from: 'verify', to: 'end', on: 'token-cap', blockedAt: 'Token Cap (before Completeness Critic)', returnsTo: 'resumeFromRunId', note: '生存した指摘（survived）までは返す。gaps・Judge Panel・synthesis は無い' },
       { from: 'critic2', to: 'propose', on: 'always' },
       { from: 'propose', to: 'divergence', on: 'always' },
       { from: 'divergence', to: 'score', on: 'pass', note: '分岐あり（divergenceRatio ≥ 0.5）' },

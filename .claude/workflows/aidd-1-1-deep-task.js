@@ -478,8 +478,8 @@ const dedupedFindings = allFindResults.filter(f => {
 log(`Find完了: ${allFindResults.length}件 → dedup後 ${dedupedFindings.length}件`)
 
 // サーキットブレーカー: Adversarial Verifyは指摘件数に比例してopusエージェントが起動する
-// 最も単価の高いフェーズのため、直前に累計量を再確認する（以降のJudge Panel/Synthesizeは
-// 台数上限が固定のためガードは置かない）
+// 最も単価の高いフェーズのため、直前に累計量を再確認する（Adversarial Verify の後ろにも
+// もう 1 か所ある。issue #958。その先の Judge Panel/Synthesize は台数上限が固定のため置かない）
 if (isDefaultCapExceeded(budget, DEFAULT_TOKEN_CAP)) {
   log(`サーキットブレーカー: 累計${budget.spent()}トークンがデフォルト上限${DEFAULT_TOKEN_CAP}を超過したため中断（Adversarial Verify以降へは進みません）`)
   return {
@@ -552,6 +552,34 @@ function computeFindAvPrecision(dedupedFindings, toVerify, verdicts, autoSurvive
   }
 }
 const findAvPrecision = computeFindAvPrecision(dedupedFindings, toVerify, verdicts, autoSurvivedMinor)
+
+// サーキットブレーカー: Adversarial Verify の後ろでも累計量を確認する（issue #958）。
+// WHY: 2026-07〜09 の実行記録 11 回を数えたら、Adversarial Verify の前までの累計は 0.95M〜1.66M で
+//      上限に届かず、Adversarial Verify だけで 0.99M〜3.04M 使っていた。検査がその前までにしか
+//      無かったため、合計が 2.9M〜5.4M になっても上限は 1 回も発動していなかった。ここに置いて、
+//      DEFAULT_TOKEN_CAP を「Adversarial Verify より前」ではなく 1 run 全体の上限として働かせる。
+//      値は変えていない（2026-12-09 ユーザー決定）。当時の実績のままなら、ここで止まる回が多くなる。
+// 止まったときに返すもの: 生存した指摘（survived）と生存率まで。Completeness Critic の gaps・
+//      Judge Panel・synthesis は無い。高い段の結果は捨てずに渡す。
+// 限界: budget.spent() が実行記録の totalTokens と同じ量を数えているかは確かめていない。
+//      Adversarial Verify は並列で一度に起動するので、その最中に上限を超えても途中では止まらない。
+if (isDefaultCapExceeded(budget, DEFAULT_TOKEN_CAP)) {
+  log(`サーキットブレーカー: 累計${budget.spent()}トークンがデフォルト上限${DEFAULT_TOKEN_CAP}を超過したため中断（Completeness Critic以降へは進みません）`)
+  return {
+    sweepFindings: allFindings,
+    sweepConverged,
+    sweepBudgetExhausted,
+    sweepBlockedAxes: lastRoundBlockedAxes,
+    draftSpec,
+    dedupedFindings,
+    survived,
+    findAvPrecision,
+    blocked: true,
+    blockedAt: 'Token Cap (before Completeness Critic)',
+    tokenCapExceeded: true,
+    stats: buildStats(),
+  }
+}
 
 // ─── Phase 6: Completeness Critic ────────────────────────────────────
 phase('Completeness Critic')

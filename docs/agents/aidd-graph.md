@@ -99,7 +99,8 @@ flowchart TD
   draft-gate -->|"token-cap: Token Cap （before Find） → resumeFromRunId"| end_
   find -->|"pass"| verify
   find -->|"token-cap: Token Cap （before Adversarial Verify） → resumeFromRunId"| end_
-  verify -->|"always"| critic2
+  verify -->|"pass"| critic2
+  verify -->|"token-cap: Token Cap （before Completeness Critic） → resumeFromRunId"| end_
   critic2 -->|"always"| propose
   propose -->|"always"| divergence
   divergence -->|"pass"| score
@@ -118,6 +119,7 @@ blocked / token-cap の復帰先:
 | `Draft Spec` | 人間（オーケストレーターが detail を読んで判断） | fail / blocked / null はすべて中断。taskDescription・maxRounds を見直して再実行 |
 | `Token Cap (before Find)` | resumeFromRunId（docs/agents/workflow-resume-runbook.md） |  |
 | `Token Cap (before Adversarial Verify)` | resumeFromRunId（docs/agents/workflow-resume-runbook.md） |  |
+| `Token Cap (before Completeness Critic)` | resumeFromRunId（docs/agents/workflow-resume-runbook.md） | 生存した指摘（survived）までは返す。gaps・Judge Panel・synthesis は無い |
 | `Tree Guard` | 人間（オーケストレーターが detail を読んで判断） | 停止①より前なのに木が変わっている。git log / git status で何が入ったかを確かめ、意図しない変更なら巻き戻してから人に報告する（issue #791） |
 
 ## aidd-phase2（`aidd-phase2.js`）
