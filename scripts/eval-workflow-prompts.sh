@@ -181,6 +181,8 @@ warn_if_dirty "$REPO_DIR"
 RUN_STARTED_AT="$(date +%s)"
 TOTAL=0
 PASS_COUNT=0
+# エージェントが答えを返さなかった case の数（記録の直前の WHY を参照）
+NOT_RUN=0
 FAIL_LINES=""
 # run ごとの合格数（空白区切り）。記録の `runPass` / `noiseWidth` の元
 RUN_PASSES=""
@@ -221,6 +223,7 @@ for run_idx in $(seq 1 "$RUNS"); do
     git clone --quiet --depth 1 "file://$REPO_DIR" "$CLONE_DIR/repo" || CLONE_EXIT=$?
     if [ "$CLONE_EXIT" -ne 0 ]; then
       rm -rf "$CLONE_DIR"
+      NOT_RUN=$((NOT_RUN + 1))
       FAIL_LINES="$FAIL_LINES
 - [$case_label] NG: リポジトリのcloneに失敗しました(exit=$CLONE_EXIT)"
       continue
@@ -231,6 +234,7 @@ for run_idx in $(seq 1 "$RUNS"); do
     PROMPT="$(node "$SCRIPT_DIR/lib/build-eval-prompt.mjs" "$CLONE_DIR/repo/$PROMPT_MODULE" "$PROMPT_FN" "SPEC.md")" || BUILD_EXIT=$?
     if [ "$BUILD_EXIT" -ne 0 ]; then
       rm -rf "$CLONE_DIR"
+      NOT_RUN=$((NOT_RUN + 1))
       FAIL_LINES="$FAIL_LINES
 - [$case_label] NG: プロンプトの構築に失敗しました(exit=$BUILD_EXIT)"
       continue
@@ -245,8 +249,16 @@ for run_idx in $(seq 1 "$RUNS"); do
     rm -rf "$CLONE_DIR"
 
     if [ "$AGENT_EXIT" -ne 0 ]; then
+      NOT_RUN=$((NOT_RUN + 1))
       FAIL_LINES="$FAIL_LINES
 - [$case_label] NG: エージェント実行が失敗しました(exit=$AGENT_EXIT)"
+      continue
+    fi
+    # 終了コードが 0 でも、包みが `is_error: true` なら答えは返っていない（同じく採点しない）
+    if printf '%s' "$AGENT_OUTPUT" | node "$SCRIPT_DIR/lib/agent-output.mjs" --usage 2>/dev/null | jq -e '.isError == true' >/dev/null 2>&1; then
+      NOT_RUN=$((NOT_RUN + 1))
+      FAIL_LINES="$FAIL_LINES
+- [$case_label] NG: エージェントがエラーで終わりました(is_error: true)"
       continue
     fi
 
@@ -285,9 +297,21 @@ if [ "$RUNS" -gt 1 ]; then
   echo "run ごと: ${RUN_PASSES}（各 run の分母は $((TOTAL / RUNS))。ノイズ幅 = 最大 − 最小）"
 fi
 
+# WHY(動かなかった case があれば記録しない、2026-12-08・issue #939 / #943):
+#      eval-sweep-recall.sh と同じ作りで、認証切れ・起動失敗の回が「不合格」として記録に残る。
+#      Claude Code 2.1.337 以降は、auto mode が行動を検査できなかった回も exit 1 で終わる。
+#      **エージェントが答えを返していない回は採点できていない**ので、1 件でもあればその実行は
+#      記録しない（C-020）。数えるのは clone 失敗・プロンプト構築失敗・エージェントの非ゼロ終了
+#      （時間切れを含む）・包みの `is_error: true`。status の不一致は「答えが返って不合格」なので記録する。
+if [ "$NOT_RUN" -gt 0 ]; then
+  echo "$FAIL_LINES"
+  echo "eval-workflow-prompts: ${NOT_RUN} 件の case でエージェントが答えを返していません（認証切れ・起動失敗・時間切れなど）。採点できていないので eval-runs.jsonl には記録しません。上の合格数は参考になりません" >&2
+  exit 1
+fi
+
 # issue #496: 実行完了の痕跡をgit管理下のJSONLへ残す。実行有無の機械検知
 # (scripts/check-eval-runs-freshness.sh)がこのファイルの更新有無を見るため、
-# pass/fail問わず(=ループが最後まで到達した場合は常に)1行追記する。
+# 答えが返った回は pass/fail問わず1行追記する（動かなかった case がある回は上で止める）。
 # 条件（木のハッシュ・モデル）・所要時間・費用も一緒に残す
 # ——**同じ条件の回どうしでしかばらつきは比べられない**（設計提案 3）
 EVAL_RUNS_REPO_DIR="$REPO_DIR" \
