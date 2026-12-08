@@ -46,7 +46,7 @@
     "scripts/check-rls-mutation.sh": "694f2117cea88ef8fd62d9d730f03f29368f802861a5a1a493403cb8e2bee40a",
     "scripts/check-rls-mutation.test.sh": "18bdf2fa8a628cf0b13544a76d22533eb9b2130aeaaac68d01712b769c9ea2b4",
     "scripts/check-skip-scope.test.sh": "68ee95d46d8796a69f3e4d6816e37633f0753448985b6d32f0078cf5a694d764",
-    "scripts/check-workflow-agent-type.test.sh": "a817d4b7a08e9ff7b95cbd34e659d69bc30f79f227ccf94d93039414ddb9e96f",
+    "scripts/check-workflow-agent-type.test.sh": "9d75772a3c64ed0acf897490c4b0681e622cc6fe427b0c5c2263c15389222c45",
     "scripts/check-write-path-gaps.test.sh": "00f4cc20a9ef5891290d9f6025b4977a7b8635c3ad51193a50dcd615c7137339",
     "scripts/lib/agent-output.mjs": "940144dc77183eeadf0767c3008a1a339a1efc32ddeea1ba6a66b7554795a9c2",
     "scripts/lib/aidd-config.sh": "602a4dbea32a067cf69ea486f41bfc354c380f5fe5dbb47e667eecb7417bc6c0",
@@ -104,9 +104,9 @@
     "skills/e2e-runner/screenshot.sh": "78e56972be76c232e9d9f1904a592805e7f611477bb498cc4deac429d266e465",
     "skills/handoff-format/SKILL.md": "c86c0723a350f8231d4bd053af3be288b715a8032162d0c8e85cccf15ec15815",
     "skills/verify/SKILL.md": "9940a33aece14c5948468b56e2477842f1042652a6d56a845967028457075758",
-    "workflows/aidd-1-1-deep-task.js": "51f764e959254a9a184716364eae95d67907dbc0f8a788527ab8801d2bf098c5",
+    "workflows/aidd-1-1-deep-task.js": "fa16418ab6edf527e0e9309c38b558e598c03e1eb147c8129ca41d0cd4dd85de",
     "workflows/aidd-phase1-router.js": "1cc6e1aa04f635d426bd9ff4f466e2063bde7b7b280619c7b773775cff575b52",
-    "workflows/aidd-phase1.js": "d50247e390a3d15c9be631e82ba689e0190212f4044636f239d55558a270ecd2",
+    "workflows/aidd-phase1.js": "ee7edc8a3e4bf8861f6f1775dd05b20e4253ce40b9ae410eb20441f4c33c8cde",
     "workflows/aidd-phase2.js": "bf4865f505ef246cde48dafdbf5cea278a11384160c94f3f8ffa9d481fe2fbfb",
     "workflows/aidd-session-report.js": "2748266f56df6598778a56e50b6425cf82a9d217b2ceefb4a456fb33f6006101"
   }

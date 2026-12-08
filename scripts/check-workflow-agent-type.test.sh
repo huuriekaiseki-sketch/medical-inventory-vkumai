@@ -7,7 +7,7 @@
 #      実際に停止①（仕様レビュー）より前の Judge Panel 採点役が、製品コード 4 ファイルを編集して
 #      `git commit` まで実行した。採点役に書き込み手段があること自体が誤りだった。
 #
-#   (a) 停止①より前のワークフロー（aidd-1-1-deep-task.js）の agent() が全て agentType を持つ
+#   (a) 停止①より前のワークフロー（aidd-1-1-deep-task.js と aidd-phase1.js）の agent() が全て agentType を持つ
 #   (b) その agentType に対応する定義が `.claude/agents/` に実在する
 #   (c) その agentType が aidd.config.json の readonlyAgentTypes に載っている
 #       （**載っていなければガードは「対象ロールではない」と判断して何もしない**。片方だけでは効かない）
@@ -15,13 +15,17 @@
 #   (e) コメント・文字列リテラルの中の `agent()` を呼び出しと数えない（C-011 の 4 度目）
 #   (f) 走査できない・1 件も拾えないことを緑にしない（C-025 / C-044）
 #
-# 対象を 1 ファイルに絞る理由: 「どの呼び出しが読み取り専用であるべきか」を宣言で持つと、
+# 対象をファイル単位で絞る理由: 「どの呼び出しが読み取り専用であるべきか」を宣言で持つと、
 #      その宣言が腐る（C-010 / C-011）。**停止①より前のワークフローは全部読み取り専用**という
 #      性質そのものを使えば宣言が要らない。実装フェーズ（aidd-phase2.js）は書き込む役割が
 #      正当に居るので対象外——そちらは別 issue。
+#      aidd-phase1.js は 2026-12-09 に足した（issue #955。対象が deep-task だけだったので、
+#      phase1 の補助役 1 体が agentType 無しのまま 3 か月近く残っていた）。
 #
 # 限界:
-#   - 対象は下記の 1 ファイルだけ。新しく「停止①より前のワークフロー」を作ってもここには載らない
+#   - 対象は下記の 2 ファイルだけ。新しく「停止①より前のワークフロー」を作ってもここには載らない
+#   - aidd-phase1-router.js は見ていない（agent() を直接は呼ばず、他のワークフローを起動するだけ、と
+#     2026-12-09 に読んで確かめた範囲。agent() を足したら対象に加える）
 #   - 静的な走査なので、agentType を変数で渡す形（`agentType: role`）は読めない
 #   - 正規表現リテラルの中に引用符があると、そこから先の判定が崩れる（走査器の限界）
 #
@@ -71,6 +75,30 @@ else
       aidd.config.json の readonlyAgentTypes にも足す（**両方揃わないとガードは効かない**）"
   else
     assert_fail "走査できない（rc=${RC}）" "$OUT"
+  fi
+fi
+
+echo "=== scenario 1b: 軽量 Sweep（aidd-phase1.js）も停止①より前なので同じく守られている（issue #955） ==="
+# WHY: 対象を deep-task の 1 ファイルに絞っていたので、phase1 の capture-base-commit が agentType 無し
+#      （＝全ツール持ち）のまま残っていた。phase1 も調査だけのワークフローで、木を変えてはいけない。
+#      --require-wrapper は付けない: phase1 は期待件数を固定値で返しており、trackedAgent() を持たない。
+TARGET_PHASE1="$REPO_ROOT/.claude/workflows/aidd-phase1.js"
+if [ ! -f "$TARGET_PHASE1" ]; then
+  assert_ok "対象なし: この導入先に aidd-phase1.js が無い"
+else
+  if OUT="$(node "$SCANNER" --file "$TARGET_PHASE1" --agents "$AGENTS" --config "$CONFIG" 2>&1)"; then
+    RC=0
+  else
+    RC=$?
+  fi
+  CALLS="$(sed -n 's/.*calls=\([0-9]*\).*/\1/p' <<<"$OUT")"
+  if [ "$RC" -eq 0 ]; then
+    assert_ok "aidd-phase1.js の agent() ${CALLS} 件すべてが agentType を持ち、定義があり、readonlyAgentTypes に載っている"
+  elif [ "$RC" -eq 1 ]; then
+    assert_fail "aidd-phase1.js に守られていない呼び出しがある" "$(grep '^NG ' <<<"$OUT")
+      直し方: agent() の opts に agentType を足す（結果を返すだけの補助役なら reviewer）"
+  else
+    assert_fail "aidd-phase1.js を走査できない（rc=${RC}）" "$OUT"
   fi
 fi
 
