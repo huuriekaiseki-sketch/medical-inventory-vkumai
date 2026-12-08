@@ -365,6 +365,25 @@ chmod +x "$MOCK_AGENT"
 run_eval
 assert_eq "$EXIT_CODE" "0" "is_error: false の包みは合格として扱う"
 assert_contains "$(cat "$DUMMY_REPO/docs/agents/eval-runs.jsonl" 2>/dev/null || echo "")" '"pass": 2, "total": 2' "is_error: false の回は記録される"
+# (d) 包みはあるのに is_error が真偽値で読めない（本体側で包みの形が変わった）
+# WHY(2026-12-08、/code-review の指摘): (b) の判定は「読めなければエラーではない」側に倒れていた。
+#      読めない回は「答えが返ったと確かめられない」ので、同じく記録しない（C-020）。
+rm -f "$DUMMY_REPO/docs/agents/eval-runs.jsonl"
+cat > "$MOCK_AGENT" <<'MOCK_EOF'
+#!/usr/bin/env bash
+cat /dev/stdin > /dev/null
+echo '{"type":"result","subtype":"error_during_execution","error":true,"result":"Failed to authenticate"}'
+MOCK_EOF
+chmod +x "$MOCK_AGENT"
+run_eval
+assert_eq "$EXIT_CODE" "1" "is_error を読めない包みの回は exit 1"
+assert_contains "$OUT" "is_error を読めません" "読めなかったことを報告に出す（エラーと決めつけない）"
+if [ -e "$DUMMY_REPO/docs/agents/eval-runs.jsonl" ]; then
+  echo "  NG: is_error を読めない回が記録されている: $(cat "$DUMMY_REPO/docs/agents/eval-runs.jsonl")"
+  fail=1
+else
+  echo "  OK: is_error を読めない回は記録されない"
+fi
 printf '%s\n' "$ORIGINAL_MOCK_AGENT" > "$MOCK_AGENT"
 chmod +x "$MOCK_AGENT"
 

@@ -17,6 +17,7 @@
 //
 // 使い方: node scripts/lib/agent-output.mjs --payload   … 中身を標準出力へ
 //         node scripts/lib/agent-output.mjs --usage     … 使用量を 1 行の JSON で
+//         node scripts/lib/agent-output.mjs --run-state … 答えが返ったかを 1 語で（runState の説明を参照）
 //   いずれも標準入力から `claude -p` の生出力を受ける。
 
 /**
@@ -30,13 +31,15 @@ export function parseAgentOutput(raw) {
     top = JSON.parse(raw)
   } catch {
     // JSON ですらない（モデルが素のテキストを返した）。中身はそのまま、使用量は無い
-    return { payload: raw, usage: null }
+    return { payload: raw, usage: null, state: 'unwrapped' }
   }
   const isWrapped = top && typeof top === 'object' && top.type === 'result'
   if (!isWrapped) {
     // 包みが無い＝モック、または旧い形。そのまま通す
-    return { payload: raw, usage: null }
+    return { payload: raw, usage: null, state: 'unwrapped' }
   }
+  // 答えが返ったか（runState の説明を参照）。真偽値で読めないときは ok と言わない
+  const state = top.is_error === true ? 'error' : top.is_error === false ? 'ok' : 'unknown-shape'
   const payload =
     top.structured_output !== undefined
       ? JSON.stringify(top.structured_output)
@@ -46,6 +49,7 @@ export function parseAgentOutput(raw) {
   const u = top.usage ?? {}
   return {
     payload,
+    state,
     usage: {
       costUsd: typeof top.total_cost_usd === 'number' ? top.total_cost_usd : null,
       inputTokens: typeof u.input_tokens === 'number' ? u.input_tokens : null,
@@ -57,7 +61,40 @@ export function parseAgentOutput(raw) {
   }
 }
 
+/**
+ * 「エージェントが答えを返したか」を 4 つの語で返す。
+ *
+ * WHY(2026-12-08、/code-review の指摘): eval は `--usage` の isError を jq で見て
+ *      「true なら採点しない」としていたが、包みの形が変わる（`is_error` が無くなる・型が変わる）と
+ *      isError は false になり、**読めなかっただけの回が「エラーなし」として採点へ進んだ**。
+ *      「読めない」を「問題なし」と同じ値にしない（C-020）。呼ぶ側は ok / unwrapped だけを通す。
+ *
+ *   ok            … 包みがあり、is_error が false
+ *   error         … 包みがあり、is_error が true
+ *   unknown-shape … 包みはあるが、is_error が真偽値で読めない（本体側で形が変わった疑い）
+ *   unwrapped     … 包みが無い（テストのモック、または旧い形）。エラーかどうかは分からない
+ *
+ * 限界: unwrapped は通す（モックが通る道を残すため）。本体が包みごと別の形（type が result で
+ *      なくなる等）に変えた場合は unwrapped に落ち、ここでは気づけない。
+ */
+export function runState(raw) {
+  // 「包みがあるか」の判定は parseAgentOutput の 1 か所だけに置く（同じ式を 2 か所に書くと、
+  // 片方だけ直して食い違う。壊し方の登録 CM-037 も 1 か所を前提にしている）
+  return parseAgentOutput(raw).state
+}
+
 function main(argv) {
+  if (argv.includes('--run-state')) {
+    let rawState = ''
+    process.stdin.setEncoding('utf8')
+    process.stdin.on('data', (c) => {
+      rawState += c
+    })
+    process.stdin.on('end', () => {
+      process.stdout.write(runState(rawState) + '\n')
+    })
+    return
+  }
   const mode = argv.includes('--usage') ? 'usage' : 'payload'
   let raw = ''
   process.stdin.setEncoding('utf8')
