@@ -25,7 +25,13 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 MODEL="${WORKFLOW_NESTING_DRILL_MODEL:-sonnet}"
 BUDGET="${WORKFLOW_NESTING_DRILL_BUDGET:-0.3}"
 
-if ! command -v claude >/dev/null 2>&1; then
+# WHY(呼び出しを差し替える口、2026-12-08): 「記録する／しない」の分岐を、本物の `claude -p` を
+#      呼ばずに確かめるため（scripts/workflow-nesting-drill.test.sh）。eval 2 本の `*_AGENT_CMD` と同じ形。
+#      指定されたコマンドは、起動する Workflow 名を第 1 引数に受け、応答本文を標準出力へ返す。
+#      **これを指定した回は入れ子の上限を測っていない**（テスト専用。実測の代わりに使わない）。
+AGENT_CMD="${WORKFLOW_NESTING_DRILL_AGENT_CMD:-}"
+
+if [ -z "$AGENT_CMD" ] && ! command -v claude >/dev/null 2>&1; then
   echo "claude が無いので測れませんでした（このドリルは本物の Workflow 実行で確かめるものです）"
   exit 2
 fi
@@ -56,6 +62,10 @@ make_workflow() {
 # $1=リポジトリ $2=起動する Workflow 名 → 応答本文を返す
 run_workflow() {
   local repo="$1" name="$2"
+  if [ -n "$AGENT_CMD" ]; then
+    ( cd "$repo" && "$AGENT_CMD" "$name" 2>&1 )
+    return
+  fi
   (
     cd "$repo" || exit 9
     claude -p "Workflow ツールで ${name} を args {} で実行し、返ってきた status と summary（あれば failures も）をそのまま貼ってください。説明は不要です。" \

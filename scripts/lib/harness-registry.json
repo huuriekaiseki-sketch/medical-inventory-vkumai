@@ -57,6 +57,7 @@
         "scripts/check-eval-record-shape.test.sh",
         "scripts/eval-sweep-recall.test.sh",
         "scripts/eval-workflow-prompts.test.sh",
+        "scripts/workflow-nesting-drill.test.sh",
         "scripts/log-subagent-hook-skeleton.test.sh",
         "scripts/record-gap-check-state.test.sh",
         "scripts/reinject-aidd-run-state.test.sh"

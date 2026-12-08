@@ -254,12 +254,25 @@ for run_idx in $(seq 1 "$RUNS"); do
       continue
     fi
     # 終了コードが 0 でも、包みが `is_error: true` なら答えは返っていない（同じく採点しない）
-    if printf '%s' "$AGENT_OUTPUT" | node "$SCRIPT_DIR/lib/agent-output.mjs" --usage 2>/dev/null | jq -e '.isError == true' >/dev/null 2>&1; then
-      NOT_RUN=$((NOT_RUN + 1))
-      MISS_LINES="$MISS_LINES
+    # WHY(読めない回を通さない、2026-12-08): 以前は「isError が true のときだけ止める」で、
+    #      ヘルパーが落ちた・包みの形が変わった回は「エラーではない」側に倒れて採点へ進んだ。
+    #      通すのは「エラーなしと読めた（ok）」と「包みが無い（unwrapped。モックと旧い形）」だけにする。
+    RUN_STATE="$(printf '%s' "$AGENT_OUTPUT" | node "$SCRIPT_DIR/lib/agent-output.mjs" --run-state 2>/dev/null)" || RUN_STATE="unreadable"
+    case "$RUN_STATE" in
+      ok|unwrapped) ;;
+      error)
+        NOT_RUN=$((NOT_RUN + 1))
+        MISS_LINES="$MISS_LINES
 - [$case_label] NG: エージェントがエラーで終わりました(is_error: true)"
-      continue
-    fi
+        continue
+        ;;
+      *)
+        NOT_RUN=$((NOT_RUN + 1))
+        MISS_LINES="$MISS_LINES
+- [$case_label] NG: 出力の包みから is_error を読めません(状態=${RUN_STATE:-空})。答えが返ったと確かめられないので採点しません"
+        continue
+        ;;
+    esac
 
     DETAIL_FILE="$(mktemp)"
     # WHY(issue #731): --json-schema を渡しても、モデル（特に haiku）が JSON でなく素のテキストで返す

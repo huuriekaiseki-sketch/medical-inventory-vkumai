@@ -311,6 +311,21 @@ run_eval
 assert_contains "$OUT" "recall: 1 / 1" "is_error: false の包みは採点される"
 LINES_AFTER="$(wc -l < "$DUMMY_REPO/docs/agents/eval-runs.jsonl" | tr -d ' ')"
 [ "$LINES_AFTER" -eq "$((LINES_BEFORE + 1))" ] && ok "is_error: false の回は 1 行記録される" || ng "記録の行数が違う（${LINES_BEFORE} → ${LINES_AFTER}）"
+# (d) 包みはあるのに is_error が真偽値で読めない（本体側で包みの形が変わった）
+# WHY(2026-12-08、/code-review の指摘): (b) の判定は「読めなければエラーではない」側に倒れていた。
+#      形が変わると is_error: true の回が素通りして `pass: 0` が残り、(b) のテストは緑のまま（C-020）。
+#      読めない回は「答えが返ったと確かめられない」ので、同じく記録しない。
+LINES_BEFORE="$LINES_AFTER"
+cat > "$MOCK_AGENT" <<'MOCK_EOF'
+#!/usr/bin/env bash
+cat /dev/stdin > /dev/null
+echo '{"type":"result","subtype":"error_during_execution","error":true,"result":"Failed to authenticate"}'
+MOCK_EOF
+run_eval
+[ "$EXIT_CODE" -eq 1 ] && ok "is_error を読めない包みの回は exit 1" || ng "is_error を読めないのに exit $EXIT_CODE"
+assert_contains "$OUT" "is_error を読めません" "読めなかったことを出す（エラーと決めつけない）"
+LINES_AFTER="$(wc -l < "$DUMMY_REPO/docs/agents/eval-runs.jsonl" | tr -d ' ')"
+[ "$LINES_AFTER" -eq "$LINES_BEFORE" ] && ok "is_error を読めない回は記録が増えない" || ng "記録が増えた（${LINES_BEFORE} → ${LINES_AFTER}）" "$(tail -n 1 "$DUMMY_REPO/docs/agents/eval-runs.jsonl")"
 
 if [ "$fail" -ne 0 ]; then
   echo "FAILED"

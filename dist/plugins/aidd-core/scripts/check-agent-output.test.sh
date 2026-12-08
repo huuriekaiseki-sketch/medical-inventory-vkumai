@@ -62,6 +62,18 @@ NO_COST='{"type":"result","usage":{"input_tokens":5,"output_tokens":7},"structur
 assert_contains "$(usage "$NO_COST")" '"costUsd":null' "費用が無ければ null（0 と言わない）"
 assert_contains "$(usage "$NO_COST")" '"inputTokens":5' "取れる分は取る"
 
+echo "=== scenario 5b: 答えが返ったかを 4 つに分ける（読めないことをエラーなしと言わない） ==="
+# WHY(2026-12-08、/code-review の指摘): eval は `--usage` の isError を jq で見ていたが、
+#      包みの形が変わる・ヘルパーが落ちると「エラーではない」側に倒れた（無音で通す）。
+#      「エラーなし」「エラー」「包みはあるが読めない」「包みが無い」を別の語で返す。
+run_state() { printf '%s' "$1" | node "$LIB" --run-state; }
+assert_eq "$(run_state "$WRAPPED")" "ok" "is_error: false の包みは ok"
+assert_eq "$(run_state '{"type":"result","is_error":true,"result":"Failed to authenticate"}')" "error" "is_error: true の包みは error"
+assert_eq "$(run_state "$NO_COST")" "unknown-shape" "包みはあるのに is_error が無ければ unknown-shape（ok と言わない）"
+assert_eq "$(run_state '{"type":"result","is_error":"true"}')" "unknown-shape" "is_error が真偽値でなければ unknown-shape"
+assert_eq "$(run_state "$BARE")" "unwrapped" "素の JSON は unwrapped（モックが通る道）"
+assert_eq "$(run_state "$TEXT")" "unwrapped" "素のテキストは unwrapped"
+
 echo "=== scenario 6: 実物の呼び出しに --output-format json が付いている（静的確認） ==="
 # WHY: 部品が正しくても、呼び出し側が包みを要求していなければ使用量は永久に取れない
 for s in eval-sweep-recall.sh eval-workflow-prompts.sh; do
