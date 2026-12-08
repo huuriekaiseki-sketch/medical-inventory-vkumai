@@ -156,6 +156,14 @@ FINDINGS_SAMPLES=0
 FINDINGS_UNREADABLE=0
 TOTAL=0
 HIT_COUNT=0
+# WHY(動かなかった case を「見逃し」と混ぜない、2026-12-08・issue #939 / #943):
+#      認証切れで `claude -p` が 1〜2 秒で落ちた回が `pass: 0, total: 1` として記録に残り、
+#      基準値を汚しかけた（2026-11-23 に 2 回）。Claude Code 2.1.337 以降は、auto mode が
+#      行動を検査できなかった回も exit 1 で終わる。**エージェントが答えを返していない回は
+#      採点できていない**ので、1 件でもあればその実行は記録しない（C-020:「何かが起きた」を結果と読まない）。
+#      数えるのは clone 失敗・プロンプト構築失敗・エージェントの非ゼロ終了（時間切れを含む）・
+#      包みの `is_error: true`。
+NOT_RUN=0
 # 従来の判定（本文全体）での合格数。**判定を切り替えた影響を測るためだけに数える**（R11 の後段）
 LOOSE_HIT_COUNT=0
 MISS_LINES=""
@@ -207,6 +215,7 @@ for run_idx in $(seq 1 "$RUNS"); do
     git clone --quiet --depth 1 "file://$REPO_DIR" "$CLONE_DIR/repo" || CLONE_EXIT=$?
     if [ "$CLONE_EXIT" -ne 0 ]; then
       rm -rf "$CLONE_DIR"
+      NOT_RUN=$((NOT_RUN + 1))
       MISS_LINES="$MISS_LINES
 - [$case_label] NG: リポジトリのcloneに失敗しました(exit=$CLONE_EXIT)"
       continue
@@ -217,6 +226,7 @@ for run_idx in $(seq 1 "$RUNS"); do
     PROMPT="$(node "$SCRIPT_DIR/lib/build-eval-prompt.mjs" "$CLONE_DIR/repo/.claude/workflows/lib/prompts/sweep.js" buildSweepPrompt "現在のコードベース全体の調査")" || BUILD_EXIT=$?
     if [ "$BUILD_EXIT" -ne 0 ]; then
       rm -rf "$CLONE_DIR"
+      NOT_RUN=$((NOT_RUN + 1))
       MISS_LINES="$MISS_LINES
 - [$case_label] NG: プロンプトの構築に失敗しました(exit=$BUILD_EXIT)"
       continue
@@ -232,8 +242,16 @@ for run_idx in $(seq 1 "$RUNS"); do
     fi
 
     if [ "$AGENT_EXIT" -ne 0 ]; then
+      NOT_RUN=$((NOT_RUN + 1))
       MISS_LINES="$MISS_LINES
 - [$case_label] NG: エージェント実行が失敗しました(exit=$AGENT_EXIT)"
+      continue
+    fi
+    # 終了コードが 0 でも、包みが `is_error: true` なら答えは返っていない（同じく採点しない）
+    if printf '%s' "$AGENT_OUTPUT" | node "$SCRIPT_DIR/lib/agent-output.mjs" --usage 2>/dev/null | jq -e '.isError == true' >/dev/null 2>&1; then
+      NOT_RUN=$((NOT_RUN + 1))
+      MISS_LINES="$MISS_LINES
+- [$case_label] NG: エージェントがエラーで終わりました(is_error: true)"
       continue
     fi
 
@@ -315,6 +333,13 @@ if [ "$LOOSE_HIT_COUNT" -ne "$HIT_COUNT" ]; then
   echo "（従来の判定＝本文全体で見ると ${LOOSE_HIT_COUNT} / ${TOTAL}。差の分は、期待パスと期待キーワードが別々の指摘に分かれていた）"
 fi
 [ -n "$DETAILS_DIR" ] && echo "回答本文: $DETAILS_DIR"
+
+# 動かなかった case があれば、記録せずに止める（上の NOT_RUN の WHY）
+if [ "$NOT_RUN" -gt 0 ]; then
+  echo "$MISS_LINES"
+  echo "eval-sweep-recall: ${NOT_RUN} 件の case でエージェントが答えを返していません（認証切れ・起動失敗・時間切れなど）。採点できていないので eval-runs.jsonl には記録しません。上の recall は参考になりません" >&2
+  exit 1
+fi
 
 # 条件（木のハッシュ・モデル）・所要時間・費用も一緒に残す
 # ——**同じ条件の回どうしでしかばらつきは比べられない**（設計提案 3）
