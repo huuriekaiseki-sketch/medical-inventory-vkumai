@@ -21,8 +21,10 @@
 //   judge    <eval-runs.jsonl> --before-train <ts> --after-train <ts> --before-test <ts> --after-test <ts>
 //       4 行（変更前後 × train / test）から「採用してよいか」を JSON で返す。
 //       採用の条件: 4 行すべてが 2 run 以上（ノイズ幅がある）／各対で fixtureSet・model・fixturesTree・
-//       judgeBlob が同じ（条件が同じ回どうしでしか比べない）／未コミットのまま測った行が無い／
+//       judgeBlob・runs・cliVersion が同じ（条件が同じ回どうしでしか比べない）／未コミットのまま測った行が無い／
+//       4 行すべてに fixture ごとの合格数（casePass）があり、各対で fixture の顔ぶれが同じ（issue #947）／
 //       train と test の**両方**で、合格数の平均の改善が **4 行のノイズ幅の最大値より大きい**。
+//       戻り値の train / test には fixture ごとの前後と差（cases）、合格数が減った fixture（regressed）が入る。
 //   decisions <eval-decisions.jsonl> <eval-runs.jsonl>
 //       採用の記録（record-eval-decision.sh が書く）を読み直し、`adopted` の行が今も条件を満たすか。
 //
@@ -32,6 +34,11 @@
 //   - fixture の重複は**中身の一致**だけを見る。言い換えた同型の欠陥（同じ穴を別の名前で）は追えない
 //   - 「人が held-out を読んでプロンプトを直した」規律の破れは、ここでは見えない（scan-holdout-isolation.mjs の限界と同じ）
 //   - cutoff 以降の行の形だけを見る。昔の形の行を**過去の日付で**手書きすれば通る（日付の偽装は見ない）
+//   - 合格数が減った fixture があっても採用は**拒まない**（名指しで残すだけ）。何件までを許すかは決めていない
+//   - fixture ごとの差にはノイズ幅を当てていない（合計の平均にだけ当てる）。3 run で 1 回の差は揺れでも出る
+//   - cliVersion は**両方とも無い**対を通す（版を残せない回どうしは同じ版だったと確かめられない）。
+//     effort は eval が渡していないので記録に無く、設定の違いとして見ていない
+//   - casePass の無い昔の記録（2026-12-08 より前）は、採用の根拠にできない（測り直す）
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -67,6 +74,13 @@ export function readJsonl(file) {
 
 const isInt = (v) => Number.isInteger(v)
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length
+/** casePass の形: { fixture 名: 合格数（0 以上の整数） } で 1 件以上 */
+const isCasePass = (cp) =>
+  cp !== null &&
+  typeof cp === 'object' &&
+  !Array.isArray(cp) &&
+  Object.keys(cp).length > 0 &&
+  Object.values(cp).every((v) => isInt(v) && v >= 0)
 
 // ---------------------------------------------------------------------------
 // records: 記録行の形
@@ -132,6 +146,25 @@ export function scanRecords(file, cutoff = SHAPE_CUTOFF) {
         } else if ('noiseWidth' in row) {
           // 1 run から「幅 0」とは言えない。採用の判定がこの欄を根拠にするので、無い状態を守る
           violations.push(`noise-on-single-run: line ${line} — 1 run の記録に noiseWidth がある（1 回の実行から幅は測れない）`)
+        }
+      }
+    }
+    // fixture ごとの合格数（issue #947）。持つ行だけを見る——欄の無い行（この欄を入れる前の recorder）は
+    // 形としては通し、採用の判定（judge）の側で「根拠にできない」と拒む
+    if ('casePass' in row) {
+      const cp = row.casePass
+      const values = isCasePass(cp) ? Object.values(cp) : null
+      if (!values) {
+        violations.push(`bad-casePass: line ${line} — casePass は { fixture 名: 合格数（0 以上の整数） } で、1 件以上`)
+      } else {
+        const sum = values.reduce((a, b) => a + b, 0)
+        if (isInt(row.pass) && sum !== row.pass) {
+          violations.push(`casepass-sum: line ${line} — casePass の合計 ${sum} が pass=${row.pass} と合わない`)
+        }
+        if (isInt(row.runs)) {
+          for (const [name, v] of Object.entries(cp)) {
+            if (v > row.runs) violations.push(`casepass-over-runs: line ${line} — ${name} の合格数 ${v} が runs=${row.runs} を超えている`)
+          }
         }
       }
     }
@@ -290,10 +323,34 @@ export function judge(runsFile, refs) {
     ['test', rows.beforeTest, rows.afterTest],
   ]
   for (const [name, before, after] of pairs) {
-    for (const field of ['script', 'fixtureSet', 'model', 'fixturesTree', 'judgeBlob']) {
+    // WHY(runs / cliVersion を足した、2026-12-08・issue #947): run 数が違うと fixture ごとの合格数の
+    //      満点が違い、差が読めない。CLI の版が違うとプロンプトを触っていなくても点が動く。
+    //      片方だけ版が分からない回も「違う」に倒す（同じと確かめられない）。両方とも無い回は通す——
+    //      版を記録できない導入先（モックで測る検査）を締め出さないため。これは限界としてヘッダーに書く
+    for (const field of ['script', 'fixtureSet', 'model', 'fixturesTree', 'judgeBlob', 'runs', 'cliVersion']) {
       if (before[field] !== after[field]) {
         reasons.push(`condition-mismatch: ${name} の ${field} が前後で違う（${before[field]} → ${after[field]}）。条件の違う回は比べない`)
       }
+    }
+  }
+  // 3b. 同じ fixture どうしで比べられる（issue #947）。内訳が 4 行すべてにあり、各対で顔ぶれが同じ
+  for (const [key, row] of Object.entries(rows)) {
+    if (!isCasePass(row.casePass)) {
+      reasons.push(
+        `no-case-breakdown: ${key}=${row.timestamp} に fixture ごとの合格数（casePass）が無い。` +
+          '合計どうしの比較は入れ替わり（1 件が良くなり別の 1 件が悪くなった）を隠すので、採用の根拠にできない（測り直す）'
+      )
+    }
+  }
+  for (const [name, before, after] of pairs) {
+    if (!isCasePass(before.casePass) || !isCasePass(after.casePass)) continue
+    const onlyBefore = Object.keys(before.casePass).filter((c) => !(c in after.casePass))
+    const onlyAfter = Object.keys(after.casePass).filter((c) => !(c in before.casePass))
+    if (onlyBefore.length > 0 || onlyAfter.length > 0) {
+      reasons.push(
+        `case-set-mismatch: ${name} の fixture の顔ぶれが前後で違う（変更前だけ: ${onlyBefore.sort().join(', ') || 'なし'} ／ ` +
+          `変更後だけ: ${onlyAfter.sort().join(', ') || 'なし'}）。同じ fixture どうしでしか比べない`
+      )
     }
   }
   // 4. 何かが変わっている（プロンプトか探索手順）
@@ -306,6 +363,15 @@ export function judge(runsFile, refs) {
   const summarize = (before, after) => {
     const beforeMean = runMean(before)
     const afterMean = runMean(after)
+    // fixture ごとの前後（全 run の合算）。**変わらなかったものも残す**——良くなった分だけを見せない。
+    // 両側にある名前だけを並べる（顔ぶれが違えば上で拒んでいるので、採用の行では全件になる）
+    const cases =
+      isCasePass(before.casePass) && isCasePass(after.casePass)
+        ? Object.keys(before.casePass)
+            .filter((c) => c in after.casePass)
+            .sort()
+            .map((c) => ({ case: c, before: before.casePass[c], after: after.casePass[c], diff: after.casePass[c] - before.casePass[c] }))
+        : []
     return {
       before: before.timestamp,
       after: after.timestamp,
@@ -314,6 +380,9 @@ export function judge(runsFile, refs) {
       beforeMean: Number(beforeMean.toFixed(3)),
       afterMean: Number(afterMean.toFixed(3)),
       improvement: Number((afterMean - beforeMean).toFixed(3)),
+      cases,
+      // 合格数が減った fixture。**採用は拒まない**（何件までの悪化を許すかは人が決める値）。名指しで残すだけ
+      regressed: cases.filter((c) => c.diff < 0).map((c) => c.case),
     }
   }
   const train = summarize(rows.beforeTrain, rows.afterTrain)

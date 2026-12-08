@@ -22,6 +22,10 @@
 #   複数 run の回は環境変数で内訳を渡す（issue #907、2026-10-24）:
 #     EVAL_RUN_PASSES="2 1 2"        run ごとの合格数（空なら 1 run として <pass> をそのまま使う）
 #     EVAL_FIXTURE_SET_DIR=<dir>     セットのディレクトリ（expected.json の heldOut から split を決める）
+#   fixture ごとの内訳と CLI の版（issue #947、2026-12-08。採用の判定が同じ fixture どうしで比べるのに使う）:
+#     EVAL_CASE_NAMES=<改行区切り>    実行した case 名（run ごとに 1 行。3 run なら同じ名前が 3 行）
+#     EVAL_CASE_PASSES=<改行区切り>   合格した case 名（合格 1 回につき 1 行）
+#     EVAL_CLI_VERSION=<版>           測った claude の版（モックの回は渡さない）
 
 # 使用量の足し上げ（設計提案 3「費用」）。1 回の eval は複数の case を回すので、
 # case ごとの費用・トークンをここへ積む。**取れなかった回は 0 として積まない**——
@@ -72,6 +76,22 @@ else:
   EVAL_INPUT_TOKENS=$((EVAL_INPUT_TOKENS + inp))
   EVAL_OUTPUT_TOKENS=$((EVAL_OUTPUT_TOKENS + outp))
   EVAL_CACHE_READ_TOKENS=$((EVAL_CACHE_READ_TOKENS + cached))
+  return 0
+}
+
+# 測った claude の版（issue #947）。**差し替えコマンド（モック）で回す回は空を返す**——
+# 手元の claude の版を書くと、測っていないものの版が条件として残る。取れなくても本題は止めない。
+# $1 = 差し替えコマンド（*_AGENT_CMD の値。空なら本物を呼ぶ回）
+detect_cli_version() {
+  [ -z "${1:-}" ] || return 0
+  command -v claude >/dev/null 2>&1 || return 0
+  local out
+  out="$(claude --version 2>/dev/null || true)"
+  # 「2.1.289 (Claude Code)」の先頭の語だけ。版の形でなければ書かない
+  out="${out%% *}"
+  case "$out" in
+    [0-9]*.[0-9]*) printf '%s' "$out" ;;
+  esac
   return 0
 }
 
@@ -171,7 +191,8 @@ record_eval_run() {
     "$workflows_dirty" "$fixtures_dirty" "$agents_tree" "$agents_dirty" "$judge_blob" \
     "${EVAL_FINDINGS_REPORTED:--1}" "${EVAL_FINDINGS_SAMPLES:-0}" "${EVAL_FINDINGS_UNREADABLE:-0}" \
     "${EVAL_LOOSE_PASS:--1}" "${EVAL_DETAILS_DIR:-}" \
-    "${EVAL_RUN_PASSES:-}" "${EVAL_FIXTURE_SET_DIR:-}" <<'PY' || return 0
+    "${EVAL_RUN_PASSES:-}" "${EVAL_FIXTURE_SET_DIR:-}" \
+    "${EVAL_CASE_NAMES:-}" "${EVAL_CASE_PASSES:-}" "${EVAL_CLI_VERSION:-}" <<'PY' || return 0
 import json, os, sys, glob, statistics
 from datetime import datetime, timezone
 
@@ -181,7 +202,8 @@ from datetime import datetime, timezone
  cache_read_tokens, workflows_dirty, fixtures_dirty,
  agents_tree, agents_dirty, judge_blob,
  findings_reported, findings_samples, findings_unreadable,
- loose_pass, details_dir, run_passes_raw, fixture_set_dir) = sys.argv[1:30]
+ loose_pass, details_dir, run_passes_raw, fixture_set_dir,
+ case_names_raw, case_passes_raw, cli_version) = sys.argv[1:33]
 
 # WHY(run ごとの合格数を別に残す、2026-10-24・issue #907): Anthropic の 2026-09-28 の記事
 #      （Automating eval design and hillclimbing）の「eval のノイズが、検出したい最小の改善より
@@ -257,6 +279,23 @@ if len(run_passes) >= 2:
     row["noiseWidth"] = max(run_passes) - min(run_passes)
 if model:
     row["model"] = model
+# WHY(fixture ごとの合格数を残す、2026-12-08・issue #947): 合計だけだと「1 件が良くなり別の 1 件が
+#      悪くなった」が相殺されて見えない。変える前後を**同じ fixture どうしで**比べる（対応のある比較）には、
+#      どの fixture が何回通ったかが要る。名前は実行した分を run ごとに 1 行ずつ受け取り、
+#      **1 回も通らなかった fixture も 0 として残す**（欄が無いことと 0 回を混ぜない。C-025）。
+#      内訳を渡さない呼び出しには欄を書かない——採用の判定はこの欄が無い回を根拠にできない。
+case_names = [x.strip() for x in case_names_raw.splitlines() if x.strip()]
+if case_names:
+    case_pass = {name: 0 for name in sorted(set(case_names))}
+    for name in (x.strip() for x in case_passes_raw.splitlines()):
+        if name in case_pass:
+            case_pass[name] += 1
+    row["casePass"] = case_pass
+# WHY(CLI の版を残す、issue #947): 版が上がるとシステムプロンプトやツールの挙動が変わり、
+#      プロンプトを触っていなくても点が動く。前後で版が違う回は比べない。
+#      **分からない回（モック）には欄を書かない**——unknown どうしを「同じ」と読ませない
+if cli_version:
+    row["cliVersion"] = cli_version
 # 費用とトークン（2026-09-10。`claude -p --output-format json` から取れることを実測した）。
 # **取れた回が 1 回も無ければ欄そのものを書かない**——0 円だったのか取れなかったのかを混ぜない
 if int(usage_samples) > 0:

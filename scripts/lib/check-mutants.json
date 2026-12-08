@@ -839,6 +839,24 @@
       "replace": "      if (false) {",
       "expect": "scripts/check-eval-record-shape.test.sh",
       "guards": "issue #907（Anthropic 2026-09-28「ノイズ内の改善は採用しない」）。issue #796 の recall 11/17 → 5/17 はこの型"
+    },
+    {
+      "id": "CM-093",
+      "breaks": "採用の判定から「fixture の顔ぶれが前後で同じ」を外す（別の fixture どうしを比べる）",
+      "file": "scripts/lib/scan-eval-record-shape.mjs",
+      "find": "    if (onlyBefore.length > 0 || onlyAfter.length > 0) {",
+      "replace": "    if (false) {",
+      "expect": "scripts/check-eval-record-shape.test.sh",
+      "guards": "issue #947（同じ fixture どうしでしか比べない）。fixture を足した・名前を変えた前後の合計は比べられない"
+    },
+    {
+      "id": "CM-094",
+      "breaks": "通らなかった fixture を記録から落とす（0 回と「実行していない」を混ぜる元の姿）",
+      "file": "scripts/lib/record-eval-run.sh",
+      "find": "    case_pass = {name: 0 for name in sorted(set(case_names))}",
+      "replace": "    case_pass = {}",
+      "expect": "scripts/check-eval-record-shape.test.sh",
+      "guards": "C-025（測っていないことと 0 だったことを 1 つに潰さない）。0 が落ちると顔ぶれの突合が偽の不一致を出す（issue #947）"
     }
   ]
 }

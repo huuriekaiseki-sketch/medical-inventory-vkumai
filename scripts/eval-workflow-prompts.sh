@@ -186,6 +186,9 @@ NOT_RUN=0
 FAIL_LINES=""
 # run ごとの合格数（空白区切り）。記録の `runPass` / `noiseWidth` の元
 RUN_PASSES=""
+# fixture ごとの内訳（改行区切り）。eval-sweep-recall.sh と同じ（issue #947）
+CASE_NAMES=""
+CASE_PASSES=""
 
 # WHY(run を外側のループにする、2026-10-24・issue #907): eval-sweep-recall.sh と同じ。
 #      1 回の数字で判断せず、run ごとの合格数を別々に残してノイズ幅を測る
@@ -212,6 +215,8 @@ for run_idx in $(seq 1 "$RUNS"); do
       continue
     fi
     TOTAL=$((TOTAL + 1))
+    CASE_NAMES="$CASE_NAMES$case_name
+"
     EXPECTED_STATUS="$(jq -r '.status' "$expected_file")"
 
     CLONE_DIR="$(mktemp -d)"
@@ -271,6 +276,8 @@ for run_idx in $(seq 1 "$RUNS"); do
     ACTUAL_STATUS="$(printf '%s' "$AGENT_PAYLOAD" | jq -r '.status' 2>/dev/null || echo "")"
     if [ "$ACTUAL_STATUS" = "$EXPECTED_STATUS" ]; then
       PASS_COUNT=$((PASS_COUNT + 1))
+      CASE_PASSES="$CASE_PASSES$case_name
+"
       echo "[$case_label] OK: status=$ACTUAL_STATUS (期待通り)"
     else
       FAIL_LINES="$FAIL_LINES
@@ -316,6 +323,9 @@ fi
 # ——**同じ条件の回どうしでしかばらつきは比べられない**（設計提案 3）
 EVAL_RUNS_REPO_DIR="$REPO_DIR" \
 EVAL_RUN_PASSES="$RUN_PASSES" \
+EVAL_CASE_NAMES="$CASE_NAMES" \
+EVAL_CASE_PASSES="$CASE_PASSES" \
+EVAL_CLI_VERSION="$(detect_cli_version "${EVAL_WORKFLOW_PROMPTS_AGENT_CMD:-}")" \
 EVAL_FIXTURE_SET_DIR="$FIXTURE_SET_DIR" \
 record_eval_run \
   "eval-workflow-prompts" "$FIXTURE_SET" "$PASS_COUNT" "$TOTAL" "$RUN_STARTED_AT" "$MODEL"

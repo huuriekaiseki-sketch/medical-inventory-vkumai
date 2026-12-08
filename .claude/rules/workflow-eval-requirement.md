@@ -24,6 +24,9 @@ deep ルートの Find プロンプトを締めて recall が 11/17 → 5/17 に
   `scripts/record-eval-decision.sh --decision adopted --before-train <ts> --after-train <ts> --before-test <ts> --after-test <ts> --change "<1 行>"`
   で `docs/agents/eval-decisions.jsonl` に残す。条件を満たさない結果では**「採用」と書けない**（スクリプトが拒む）。
   1 run の記録はノイズ幅を持たないので根拠にならない。見送るときも `--decision rejected` で記録を残す。
+  比べるのは**同じ fixture どうし**（issue #947）: 前後でモデル・CLI の版・run 数・fixture の顔ぶれが違う回は拒まれ、
+  fixture ごとの前後がその場に出る。**悪くなった fixture が名指しされたら、合計が良くても中身を見てから決める**
+  （スクリプトは拒まない）。
   test セットが無いプロンプト（db-impl / spec-check）は、変える前に `<set>-holdout` を 1 case 作る。
 - **1 ラウンド 1 パッチ。** 1 回の採用判定で変えるのはプロンプト・探索手順の 1 か所だけ。
   同時に 2 つ変えると、どちらが効いたか記録から追えない（`--change` に 1 行で書けないなら分ける）。

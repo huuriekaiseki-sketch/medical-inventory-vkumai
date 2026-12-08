@@ -612,11 +612,28 @@ eval のノイズが最小改善より小さいかを先に確かめる・1 ラ�
 
 - `scripts/record-eval-decision.sh --decision adopted|rejected --before-train <ts> --after-train <ts> --before-test <ts> --after-test <ts> --change "<1 行>"`
   が `docs/agents/eval-decisions.jsonl` へ 1 行書く。`<ts>` は eval-runs.jsonl の `timestamp`
-- `adopted` と書けるのは: 4 行すべてが 2 run 以上／各対で `fixtureSet`・`model`・`fixturesTree`・`judgeBlob` が同じ／
+- `adopted` と書けるのは: 4 行すべてが 2 run 以上／各対で `fixtureSet`・`model`・`fixturesTree`・`judgeBlob`・
+  `runs`・`cliVersion` が同じ／4 行すべてに fixture ごとの合格数（`casePass`）があり、各対で fixture の顔ぶれが同じ／
   未コミットのまま測った行が無い／前後で `workflowsTree` か `agentsTree` が違う／**train と test の両方で、
   合格数の平均の改善が 4 行の `noiseWidth` の最大値より大きい**。満たさなければスクリプトが拒む（理由を名指し）。
   判定は `scripts/lib/scan-eval-record-shape.mjs` の `judge` 1 か所で、検査も同じ関数で採用記録を読み直す（E-053）
 - 見送りも `rejected` で残す（見送った記録が次の判断の材料になる）
+
+**同じ fixture どうしで比べる（issue #947、2026-12-08）**
+
+- 合計の平均だけを比べると、「1 件が良くなり別の 1 件が悪くなった」が相殺されて見えない。
+  eval 2 本は記録に `casePass`（fixture 名 → 全 run の合格数。**1 回も通らなかった fixture も 0 で残す**）と
+  `cliVersion`（測った `claude --version`。モックで回した回には書かない）を残す
+- 採用の行の `train` / `test` に `cases`（fixture ごとの前後と差。変わらなかったものも含む）と
+  `regressed`（合格数が減った fixture）が入り、`record-eval-decision.sh` はその場でも
+  `train case-2: 0 → 3（+3）` の形で出す。悪くなった fixture があれば名指しする
+- 限界:
+  - **悪くなった fixture があっても採用は拒まない。** 何件までを許すかは決めていない（人が中身を見て決める）
+  - fixture ごとの差にはノイズ幅を当てていない。3 run で 1 回の差は揺れでも出る
+  - `cliVersion` が**両方とも無い**対は通す（同じ版だったとは確かめられない）。片方だけ無ければ拒む
+  - effort は eval が渡していないので記録に無く、設定の違いとして見ていない
+  - `casePass` の無い記録（2026-12-08 より前の全行）は採用の根拠にできない。変更前の側も測り直す
+  - 陰性対照の fixture が別の欠陥を持つ件（issue #938）は直していない。その fixture の差は読み違えうる
 
 **既知の限界**
 
