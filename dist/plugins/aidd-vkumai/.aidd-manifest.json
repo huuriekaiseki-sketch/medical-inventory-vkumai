@@ -48,7 +48,7 @@
     "scripts/check-skip-scope.test.sh": "68ee95d46d8796a69f3e4d6816e37633f0753448985b6d32f0078cf5a694d764",
     "scripts/check-workflow-agent-type.test.sh": "a817d4b7a08e9ff7b95cbd34e659d69bc30f79f227ccf94d93039414ddb9e96f",
     "scripts/check-write-path-gaps.test.sh": "00f4cc20a9ef5891290d9f6025b4977a7b8635c3ad51193a50dcd615c7137339",
-    "scripts/lib/agent-output.mjs": "50211f1d4d6b73c6ed62986b23feca6f82a325b4194cef948b94cbd04773d1ee",
+    "scripts/lib/agent-output.mjs": "940144dc77183eeadf0767c3008a1a339a1efc32ddeea1ba6a66b7554795a9c2",
     "scripts/lib/aidd-config.sh": "602a4dbea32a067cf69ea486f41bfc354c380f5fe5dbb47e667eecb7417bc6c0",
     "scripts/lib/build-config-expected.mjs": "4928ccf037b3446786edf9f45aa785ce2dff88678987bcfc585115596257f2eb",
     "scripts/lib/catalog-registry.json": "a85afdeca0466f9eacc04f40061eb1511bff33dee4022fa36d17bb63879a964a",

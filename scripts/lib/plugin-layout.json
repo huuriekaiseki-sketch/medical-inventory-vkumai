@@ -652,6 +652,7 @@
     "schema-drift-reconcile.test.sh": "Supabase のスキーマドリフト検知が前提",
     "eval-sweep-recall.test.sh": "eval fixture とモデル呼び出しが前提",
     "eval-workflow-prompts.test.sh": "同上",
+    "workflow-nesting-drill.test.sh": "対象の workflow-nesting-drill.sh を配らない（claude を起動して実費がかかるドリル）ので、その分岐のテストも配らない",
     "statusline.test.sh": "個人設定の statusline。配布対象外",
     "subagent-statusline.test.sh": "同上",
     "codex-skip-marker-deny.test.sh": "Codex 用ラッパーの検査。Codex 用の生成経路は段階 2 で実装するため、Claude 用 v1 の配布物には含めない",
