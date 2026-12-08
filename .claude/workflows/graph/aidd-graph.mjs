@@ -71,7 +71,7 @@ export const WORKFLOWS = {
       { id: 'sweep-data', phase: 'Sweep', kind: 'agent', label: 'sweep-data', agentType: 'sweep-data', effort: 'low', parallelGroup: 'sweep' },
       { id: 'sweep-db', phase: 'Sweep', kind: 'agent', label: 'sweep-db', agentType: 'sweep-db', effort: 'low', parallelGroup: 'sweep' },
       { id: 'sweep-types', phase: 'Sweep', kind: 'agent', label: 'sweep-types', agentType: 'sweep-types', effort: 'low', parallelGroup: 'sweep' },
-      { id: 'capture-base-commit', phase: 'Sweep', kind: 'agent', label: 'capture-base-commit（providedBaseCommit 無しのときのみ）', effort: 'low', parallelGroup: 'sweep' },
+      { id: 'capture-base-commit', phase: 'Sweep', kind: 'agent', label: 'capture-base-commit（providedBaseCommit 無しのときのみ）', agentType: 'reviewer', model: 'haiku', effort: 'low', parallelGroup: 'sweep' },
       { id: 'classify', phase: 'Sweep', kind: 'gate', label: 'classifyPhase1Results（4 軸すべて null なら throw）', veto: true },
       { id: 'end', phase: 'Sweep', kind: 'end', label: 'findings + runManifestSeed → Phase 2（feature-spec）→ 停止①' },
     ],

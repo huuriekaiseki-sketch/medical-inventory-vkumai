@@ -13,9 +13,22 @@ export function describeSweepResult(result) {
   return result.detail ?? '指摘なし'
 }
 
+// WHY(issue #954): Sweep のプロンプト（lib/prompts/sweep.js）は detail の 1 行目に `FINDINGS: <件数>` を
+//      書かせる。判定が `detail === '指摘なし'` の全文一致のままだと、指示どおりの「指摘なし」
+//      （`FINDINGS: 0` で始まる）が一致せず、指摘ありに数えられていた。1 行目の件数を先に読む。
+// WHY(行が無いときは全文で見る): FINDINGS 行を書かない返答・行を足す前の記録も読めるようにする。
+// WHY(文字列でなければ true): 読めないものを「指摘なし」と読まない（迷ったら指摘ありの側）。
+// 限界: 件数は自己申告。`FINDINGS: 0` と書いて本文に指摘を並べた返答は「指摘なし」になる。
+export function hasReportedFindings(detail) {
+  if (typeof detail !== 'string') return true
+  const counted = detail.trimStart().match(/^FINDINGS:\s*(\d+)/)
+  if (counted) return Number(counted[1]) > 0
+  return detail.trim() !== '指摘なし'
+}
+
 export function classifyPhase1Results(results) {
   return {
-    findingCount: results.filter(r => r?.status === 'pass' && r?.detail !== '指摘なし').length,
+    findingCount: results.filter(r => r?.status === 'pass' && hasReportedFindings(r?.detail)).length,
     blockedCount: results.filter(r => r?.status === 'blocked').length,
     failedCount:  results.filter(r => r === null).length,
   }

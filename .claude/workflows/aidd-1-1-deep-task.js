@@ -179,6 +179,16 @@ function isDefaultCapExceeded(budget, defaultCap) {
   return budget.spent() >= defaultCap
 }
 
+// Sweep の返答に指摘があるかどうか（issue #954）。正本・単体テストは
+// .claude/workflows/lib/phase1-result-classification.js。Workflow DSLはrequire不可のためインライン複製し、
+// 同期は phase1-result-classification-sync.test.js が検証する。
+function hasReportedFindings(detail) {
+  if (typeof detail !== 'string') return true
+  const counted = detail.trimStart().match(/^FINDINGS:\s*(\d+)/)
+  if (counted) return Number(counted[1]) > 0
+  return detail.trim() !== '指摘なし'
+}
+
 function shouldContinueSweepLoop(dryRounds, round, maxRounds, minRemainingForRound) {
   if (dryRounds >= 2) return false
   if (round > maxRounds) return false
@@ -259,8 +269,11 @@ while (shouldContinueSweepLoop(dryRounds, round, maxRounds, MIN_BUDGET_FOR_SWEEP
   }
 
   // isNew: 完遂できた(status==='pass')・指摘ありに加え、同一文言を過去ラウンドで既に記録していないことを条件にする(3軸判定)
+  // issue #954: 「指摘あり」は hasReportedFindings で見る。全文一致（=== '指摘なし'）だと、
+  // SWEEP_GUIDE どおりの `FINDINGS: 0` で始まる返答が 1 ラウンド目に必ず「新しい指摘」になり、
+  // 指摘が 0 件でも dry が 2 回たまるまで（＝ラウンド上限まで）回っていた。
   const isNew = (axis, r) => {
-    if (r?.status !== 'pass' || r?.detail === '指摘なし') return false
+    if (r?.status !== 'pass' || !hasReportedFindings(r.detail)) return false
     const key = r.detail.trim().slice(0, 80)
     if (seenFindingKeys[axis].has(key)) return false
     seenFindingKeys[axis].add(key)

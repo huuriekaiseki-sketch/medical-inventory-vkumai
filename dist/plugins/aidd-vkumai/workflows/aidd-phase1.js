@@ -80,7 +80,12 @@ const sweepAgents = [
 // providedBaseCommitが無い(未指定・不正)場合のみ、フォールバックとしてcapture-base-commit
 // エージェントを追加起動する。
 if (!providedBaseCommit) {
-  sweepAgents.push(() => agent('Run `git rev-parse HEAD` in the repository root and return only the resulting commit SHA, with no other text.', { label: 'capture-base-commit', phase: 'Sweep', effort: 'low' }))
+  // WHY(agentType、issue #955): 付けないと「既定のワークフロー用サブエージェント」＝全ツール持ちで起動し、
+  //      読み取り専用ガード（check-readonly-bash.sh）も agent_type が空なので素通りする（issue #791 と同じ型）。
+  //      このワークフローも停止①より前で、木を変えてはいけない。SHA を返すだけの補助役なので、
+  //      deep 側の capture-tree と同じく、権限のために reviewer で起動する（モデルは haiku のまま軽く）。
+  //      記録（進捗・loop-observability）は呼ばない役なので、下の expectedAgentProgressRecords には数えない。
+  sweepAgents.push(() => agent('Run `git rev-parse HEAD` in the repository root and return only the resulting commit SHA, with no other text.', { label: 'capture-base-commit', agentType: 'aidd-core:reviewer', phase: 'Sweep', model: 'haiku', effort: 'low' }))
 }
 
 const [uiResult, dataResult, dbResult, typesResult, baseCommitRaw] = await parallel(sweepAgents)
@@ -96,9 +101,18 @@ function describeSweepResult(result) {
   return result.detail ?? '指摘なし'
 }
 
+// issue #954: 1 行目の `FINDINGS: <件数>` を読む（正本と WHY は lib 側。全文一致だと、
+// プロンプトどおりの「指摘なし」が指摘ありに数えられていた）。
+function hasReportedFindings(detail) {
+  if (typeof detail !== 'string') return true
+  const counted = detail.trimStart().match(/^FINDINGS:\s*(\d+)/)
+  if (counted) return Number(counted[1]) > 0
+  return detail.trim() !== '指摘なし'
+}
+
 function classifyPhase1Results(results) {
   return {
-    findingCount: results.filter(r => r?.status === 'pass' && r?.detail !== '指摘なし').length,
+    findingCount: results.filter(r => r?.status === 'pass' && hasReportedFindings(r?.detail)).length,
     blockedCount: results.filter(r => r?.status === 'blocked').length,
     failedCount:  results.filter(r => r === null).length,
   }
