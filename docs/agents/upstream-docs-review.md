@@ -11,19 +11,20 @@ SessionStart hook（`scripts/check-upstream-docs-review-staleness.sh`）が監�
 
 ## 次回実施予定日
 
-2026-12-08（月 1 の目安。Claude Code のマイナー版が 10 個以上進んだとき、または v1 の各バージョン前は
+2027-01-08（月 1 の目安。Claude Code のマイナー版が 10 個以上進んだとき、または v1 の各バージョン前は
 予定日を待たず実施する。実施後に手動で書き換える。期限は SessionStart の個別警告に加え、
 `claude -p --maintenance`（`scripts/maintenance-digest.sh`、issue #741）で他の定期作業とまとめて確認できる。
-3 回目（2026-11-08）は手順 1〜3 のみの軽量実施だったので、次回は手順 5 も回す）
+**手順 5 は 2026-10-24 から回していない**（3 回目・4 回目とも手順 1〜3 のみ）。次回までに、
+harness-audit を足した 3 本を 1 回回す（issue #942））
 
 ## 最後に確認した版
 
 | 対象 | 版 / 日付 | 確認日 |
 |---|---|---|
-| Claude Code | 2.1.322（changelog の先頭。手元は、PATH 上の CLI が 2.1.289、デスクトップアプリのセッションが 2.1.321） | 2026-11-11 |
-| Codex CLI | 0.167.1（2026-11-10。0.169 は alpha のみ。手元は 0.147.0） | 2026-11-11 |
-| Anthropic engineering blog | 最新記事 2026-11-06「The components of agent memory」 | 2026-11-08 |
-| Claude Platform release notes | 2026-11-09 の Claude Fable 5.2 まで | 2026-11-11 |
+| Claude Code | 2.1.339（changelog の先頭。手元は、PATH 上の CLI が 2.1.289。デスクトップアプリのセッションの版は今回見ていない） | 2026-12-08 |
+| Codex CLI | 0.174.0（2026-12-04。0.176 は alpha のみ。手元は 0.147.0） | 2026-12-08 |
+| Anthropic engineering blog | 最新記事 2026-11-25「Migrating our Messages API to Rust」 | 2026-12-08 |
+| Claude Platform release notes | 2026-11-09 の Claude Fable 5.2 まで（2026-12-08 は見ていない） | 2026-11-11 |
 
 ## 手順（1〜2 時間）
 
@@ -44,14 +45,21 @@ SessionStart hook（`scripts/check-upstream-docs-review-staleness.sh`）が監�
 4. **必要なら実走する**: hook のイベントや transcript 形式が変わっていたら
    [`hook-live-drill.md`](./hook-live-drill.md) を回す（形式変化は fail-open hook を無音で殺す）
 5. **プロンプトとスキルの棚卸し**（issue #905、2026-10-24 から）: 本体が新しいモデル向けに書き方を変えたとき、
-   このリポジトリの CLAUDE.md / skills / agents は古い書き方のまま残る。2 つのコマンドを非対話で回して結果を実施記録に貼る
+   このリポジトリの CLAUDE.md / skills / agents は古い書き方のまま残る。下のコマンドを非対話で回して結果を実施記録に貼る
    （hook の再帰発火を避けるため `--settings '{"disableAllHooks":true}'` と `--no-session-persistence` を付ける）:
    - `claude -p "/doctor prompt-audit" --settings '{"disableAllHooks":true}' --no-session-persistence --max-turns 3`
      （2.1.283。旧モデル向けの書き方を監査する。指摘が出たら 1 件ずつ issue 化するか、その場で直す）
    - `claude -p "/skill-doctor" --settings '{"disableAllHooks":true}' --no-session-persistence --max-turns 3`
      （2.1.252。スキルごとの context コストと使用頻度。**個人スキル（userSettings）は個人の判断**で、
      ここで見るのは projectSettings の行——0 回のまま残っているプロジェクトスキルは消すか統合するかを決める）
-   どちらも人が打つ。結果で見直し対象が出たら issue 化する
+   - `/claude-api harness-audit`（2.1.335。issue #942、2026-12-08 追加）: 旧モデル向けに書かれたハーネスのコード
+     （ループ上限・サブエージェント・コンテキスト管理・注入リマインダ・セッション開始時のコード）を探し、直し方を
+     diff で提案する。このリポジトリでの対象は `.claude/workflows/`。**まだ 1 回も回していない**ので、
+     非対話（`claude -p`）で回せるか・何ターン要るかは未確認。PATH 上の CLI が 2.1.335 未満なら、
+     デスクトップアプリのセッションから打つ。提案の diff はその場で当てず、1 件ずつ issue にする
+     （`.claude/workflows/` の変更は eval と fault injection 訓練の対象）
+
+   どれも人が打つ。結果で見直し対象が出たら issue 化する
 
 ## 実施記録
 
@@ -401,3 +409,85 @@ PATH 上の CLI の版で、デスクトップアプリのセッションは別�
 
 **教訓**: 「手元の版」を 1 つの数字で書かない。CLI とデスクトップアプリで本体が別で、後者はアプリ側の更新で進む。記録には
 「どの入口の、どの版か」を書き、根拠は transcript の `version` にする。骨格記録を数えるときは `agentType` が空の行を除く。
+
+### 2026-12-08（4 回目。手順 1〜3 のみ）
+
+きっかけは「最近の OpenAI・Anthropic のドキュメントから AIDD の改善案を探す」という依頼で、予定日と重なった。
+**手順 4（実走）と手順 5（prompt-audit / skill-doctor / harness-audit）は回していない。**
+Claude Platform release notes と OpenAI deprecations も見ていない。
+
+範囲と読み方:
+- Claude Code 2.1.323〜2.1.339（欠番 2.1.324 / 338）。changelog は `curl` で全文を取り、「追加・変更・非推奨・削除」で
+  hook / subagent / workflow / skill / plugin / sandbox / auto mode などの語を含む行と、hook に触れる修正の行を
+  原文で読んだ（約 400 行）。**それ以外の修正の行は読んでいない**
+- Claude Code docs（hooks / sub-agents / skills / workflows / best-practices / code-review-customize / code-review-local）。
+  workflows・sub-agents の frontmatter 表・code-review の 2 ページは原文。hooks の後半・skills の frontmatter 表・
+  best-practices の後半は要約経由
+- Codex 0.168.0〜0.174.0。0.168 / 0.169 / 0.170 / 0.174 は原文（一部要約）、0.171〜0.173 は大半が要約経由。
+  PR #60041 と #62831 は PR ページの原文
+- Anthropic の記事: 2026-11-09 以降の一覧を取り、本文を読んだのは 9 本（下の「取り込む」「対応不要」に出るもの）
+
+**v1 設計に効く制約・注意**
+- 2.1.337: auto mode が行動を検査できなかったとき、`claude -p` と SDK は `is_error: true`・exit 1 で終わる
+  （`CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR=1` で戻せる）。`claude -p` を呼ぶスクリプトは、この回を
+  「不合格」と混ぜてはいけない → issue #943（eval 3 本は同日に修正。`verify-claims.sh` は終了コードと理由を記録済み）
+- 2.1.326: hook の `"decision": "block"` が効く場面が増え、「いつも出力している hook が止め始めうる」と書かれている。
+  `scripts/` と `.claude/settings.json` を `decision.*block` で検索して 0 件（1 行の文字列一致で見ただけ。
+  複数行に分けて組み立てる書き方は拾えない）
+- 2.1.339: auto mode の組み込みの安全検査が終わる予告と、ツール入力を書き換える hook への影響の予告。
+  このリポジトリの hook は `updatedInput` を返していない（10-23 に確認）。詳細は次回に原文で読む
+- 2.1.331: デスクトップアプリで、transcript を読む Stop hook が最後の返答を取りこぼしていた不具合の修正
+  （SubagentStop も待つようになった）。transcript を読む Stop hook（verify-claims ほか）は、それ以前の版では
+  最後の返答を見ていなかった回がありうる。実測はしていない
+- 2.1.325: scheduled tasks と `/loop` は、`allowed-tools` か hooks を宣言したスキルを動かす前に聞く
+  （無人で回すには `Skill(name)` を allow に足す）。2.1.329: Code Mode でも、止める hook には `onFailure: "block"` が要る
+- 2.1.323: `plugin.json` の `engines["claude-code"]` で、対応する本体の版の範囲を宣言できる（範囲外では
+  インストール・更新・読み込みをしない）。`onFailure`（2.1.295 以上）を前提にした版を配るときの候補。次の配布で判断する
+- 2.1.323: `subagentStatusLine` 設定は削除、プラグインの `agent` 設定は非推奨。09-05 の節の「プラグインの
+  `settings.json` は `agent` / `subagentStatusLine` のみ」は古くなった（配布物が使っているかは見ていない）
+- docs の現行値: hook のイベントは 34 個（`Interrupt`・`PreSkillShellCommand`・`PostToolBatch` ほか）、型は 5 種
+  （command / http / mcp_tool / prompt / agent）。subagent の frontmatter に `maxTurns`・`omitClaudeMd`（2.1.271）・
+  `autoCompactWindow`（2.1.296）。Workflow は同時 16 体が既定、1 run で `agent()` は 1,000 回まで、25 体か
+  予測 150 万トークンを超えると警告（止めはしない）
+- Codex 0.169.0: 信頼されていない場所の `codex exec` はプロジェクト設定と MCP を読まない（`--trust` で保存）。
+  Codex 本体に hook の `onFailure`（既定 `continue`）が入った（PR #62831、2026-11-20 マージ。入った版は未確認）。
+  10-23 の節の「Codex 側に相当機能は無い」は古くなった → `hook-live-drill.md` の Codex の節に注意を足した（issue #946）
+- Codex 0.168.0: プロジェクトの指示（AGENTS.md の連結）が上限（既定 32 KiB）を超えると警告。ルートの `AGENTS.md` は
+  約 10 KB。`features.multi_agent` は非推奨（`agents.enabled` へ）。`.codex/config.toml` で使っているかは見ていない
+- Codex: GPT-5.6 Sol / Terra が 2026-12-02 に大半のモデル選択から外れ、2026-12-23 以降は既存スレッドが
+  GPT-6.2 Sol / GPT-6.1 Terra へ切り替わる（要約経由）。`hook-live-drill.md` の `-m gpt-5.6-terra` は読み替えが要る
+
+**取り込む価値あり（issue 化済み。番号は優先順）**
+1. `REVIEW.md` を置き、`/code-review` に差分へ当たる既知の失敗パターンだけを確認させる（2.1.333 / 334）→ issue #940
+2. `claude -p` を呼ぶ eval が「検査できずに終わった回」を不合格と混ぜない（2.1.337）→ issue #943（#939 と同じ型）
+3. Codex 側の記述 2 点（`onFailure`・`--trust`）を原文で確かめて直す → issue #946
+4. 手順 5 に `/claude-api harness-audit`（2.1.335）を足す → issue #942（手順には足した。1 回目は未実施）
+5. 止める検査を新しく入れるときは「記録だけ → 止める」の 2 段階にする（2026-11-16 の記事
+   「How the Claude Code team thinks about verification」: off / observe / enforce、同じセッションで 2 回止めたら
+   3 回目は通す）→ issue #941
+6. サブエージェントの `omitClaudeMd` / `maxTurns` を、測ってから入れるか決める → issue #944（deep ルートの費用 #796 の候補）
+7. eval の採用判定を対応のある比較にする（2026-11-13「Building strong safety evaluations」: 比較は paired、
+   推定値に不確かさ、設定が違う点数は比べない）→ issue #947
+
+**対応不要（理由つき）**
+- property テスト（同じ検証の記事が E2E・property・differential を推す）: fast-check は導入済み（`package.json`）
+- `Interrupt` hook（2.1.335）、MCP 経由の skills（2.1.332）、Code Mode、mods 関連の多数の変更: 使っていない
+- 2.1.334 の auto-compact の閾値変更（1M モデルで 400K 付近）: `SessionStart(compact)` の再注入がそのまま走る
+- 2.1.333 の「Workflow の 1 体だけを止められる」、2.1.323 の「Workflow が usage limit で一時停止して再開」: 恩恵のみ
+- 「Safely scaling multi-agent teams with Claude Fable 5.2」（2026-11-09。11-11 の節で未読だった記事）: エージェントごとの VM・
+  共有 SQL DB と Git での調整・全ツール呼び出しを fail-closed の分類器で監視、という 1,000 体規模の実験の報告。
+  AIDD の規模（1 run 数体〜数十体）には当たらない
+- 「Containing AI agents with honeytokens」（2026-12-03）: Enterprise の inference hooks が前提
+- 「Migrating our Messages API to Rust」（2026-11-25）: テストの 98% が通った時点で本番入力の一致は約 24% だった、
+  移植したテストに弱められた assertion が 100 件超あった、という実例。「テストが緑」を根拠にしない既存の方針
+  （C-041、RED fixture の運用）と同じ方向で、足すものは無い
+- 「Using a chaos loop」（2026-11-17）: staging を壊して測って直すループ。本番相当の負荷環境が無い
+- Codex `codex --cloud`、reasoning summary、Guardian まわり、プラグインの署名検証（0.174）: hook・配布物の構成に影響なし
+
+**取得できなかったもの・読んでいないもの**: Claude Code changelog の修正（Fixed）の行の大半。hooks docs の後半
+（イベントごとの入出力）。Codex 0.171〜0.173 の原文と 0.172 / 0.173 の日付。Codex の hooks ページの後半
+（`onFailure` の記載は読めた前半には無い）。Claude Platform release notes。OpenAI cookbook。
+Anthropic の記事のうち「Which Claude model should you build with?」「Introducing Claude Ship」ほか。
+
+**実走の要否（手順 4）**: hook の入出力形式の変化は、読んだ範囲には無い。持ち越し 2 件はそのまま
+（`onFailure` の timeout 実走 = issue #910、Monitor 経由の deny の実測）。
