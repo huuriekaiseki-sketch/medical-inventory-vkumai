@@ -14,8 +14,8 @@ SessionStart hook（`scripts/check-upstream-docs-review-staleness.sh`）が監�
 2027-01-08（月 1 の目安。Claude Code のマイナー版が 10 個以上進んだとき、または v1 の各バージョン前は
 予定日を待たず実施する。実施後に手動で書き換える。期限は SessionStart の個別警告に加え、
 `claude -p --maintenance`（`scripts/maintenance-digest.sh`、issue #741）で他の定期作業とまとめて確認できる。
-**手順 5 は 2026-10-24 から回していない**（3 回目・4 回目とも手順 1〜3 のみ）。次回までに、
-harness-audit を足した 3 本を 1 回回す（issue #942））
+**手順 5 のうち prompt-audit と skill-doctor は 2026-10-24 から回していない**（3 回目・4 回目とも手順 1〜3 のみ）。
+harness-audit だけは 2026-12-09 に 1 回目を回した（issue #942。下の実施記録））
 
 ## 最後に確認した版
 
@@ -54,10 +54,15 @@ harness-audit を足した 3 本を 1 回回す（issue #942））
      ここで見るのは projectSettings の行——0 回のまま残っているプロジェクトスキルは消すか統合するかを決める）
    - `/claude-api harness-audit`（2.1.335。issue #942、2026-12-08 追加）: 旧モデル向けに書かれたハーネスのコード
      （ループ上限・サブエージェント・コンテキスト管理・注入リマインダ・セッション開始時のコード）を探し、直し方を
-     diff で提案する。このリポジトリでの対象は `.claude/workflows/`。**まだ 1 回も回していない**ので、
-     非対話（`claude -p`）で回せるか・何ターン要るかは未確認。PATH 上の CLI が 2.1.335 未満なら、
-     デスクトップアプリのセッションから打つ。提案の diff はその場で当てず、1 件ずつ issue にする
-     （`.claude/workflows/` の変更は eval と fault injection 訓練の対象）
+     diff で提案する。このリポジトリでの対象は `.claude/workflows/` と `.claude/agents/*.md` の frontmatter。
+     PATH 上の CLI が 2.1.335 未満なら、デスクトップアプリのセッションから打つ（1 回目はこの形で回した）。
+     非対話（`claude -p`）で回せるか・何ターン要るかは未確認のまま。提案の diff はその場で当てず、
+     1 件ずつ issue にする（`.claude/workflows/` の変更は eval と fault injection 訓練の対象）。
+     **回す前に `~/.claude/skills/claude-api` が無いことを確かめる**: 個人側に同じ名前のスキルがあると、
+     本体同梱の `claude-api` が隠れ、`harness-audit` も `prompt-audit` も知らない古い本文が読み込まれる
+     （エラーにならず、引数がただの文として扱われる。2026-12-09 に踏んだ。下の実施記録）。
+     **worktree の中から回すと git 履歴を読まない**（手引きが `.git` がファイルのときは履歴を読まない決まり）。
+     「いつ・どのモデル向けに入れた値か」まで見たいときはメインのチェックアウトから回す
 
    どれも人が打つ。結果で見直し対象が出たら issue 化する
 
@@ -461,7 +466,7 @@ Claude Platform release notes と OpenAI deprecations も見ていない。
 1. `REVIEW.md` を置き、`/code-review` に差分へ当たる既知の失敗パターンだけを確認させる（2.1.333 / 334）→ issue #940
 2. `claude -p` を呼ぶ eval が「検査できずに終わった回」を不合格と混ぜない（2.1.337）→ issue #943（#939 と同じ型）
 3. Codex 側の記述 2 点（`onFailure`・`--trust`）を原文で確かめて直す → issue #946
-4. 手順 5 に `/claude-api harness-audit`（2.1.335）を足す → issue #942（手順には足した。1 回目は未実施）
+4. 手順 5 に `/claude-api harness-audit`（2.1.335）を足す → issue #942（手順には足した。1 回目は 2026-12-09 に実施。下の節）
 5. 止める検査を新しく入れるときは「記録だけ → 止める」の 2 段階にする（2026-11-16 の記事
    「How the Claude Code team thinks about verification」: off / observe / enforce、同じセッションで 2 回止めたら
    3 回目は通す）→ issue #941
@@ -491,3 +496,61 @@ Anthropic の記事のうち「Which Claude model should you build with?」「In
 
 **実走の要否（手順 4）**: hook の入出力形式の変化は、読んだ範囲には無い。持ち越し 2 件はそのまま
 （`onFailure` の timeout 実走 = issue #910、Monitor 経由の deny の実測）。
+
+### 2026-12-09（手順 5 のうち harness-audit の 1 回目。issue #942）
+
+`/claude-api harness-audit` を、デスクトップアプリのセッション（本体 2.1.335。transcript の `version` で確認）から回した。
+**prompt-audit と skill-doctor は回していない。** 編集は 1 件も当てていない（提案だけ）。
+
+**回す前に踏んだこと**: 1 度目は、個人側の `~/.claude/skills/claude-api`（`anthropics/skills` の 2026-03-06 時点の clone への
+symlink）が本体同梱のスキルを隠し、`harness-audit` を知らない本文（モデル表は 2026-02-17 時点）が読み込まれた。
+エラーは出ない。symlink を外すと、同じセッションのまま同梱の版に切り替わった（手順 5 に注意を足した）。
+
+**監査の前提**
+- 対象: `.claude/workflows/aidd-*.js` 4 本（計 2,106 行）と `.claude/agents/*.md` 13 本の frontmatter。
+  `scripts/` の `claude -p` 呼び出し（eval・verify-claims）と hook は読んでいない
+- 対象モデル: 親は Claude Fable 5.2。サブエージェントは `haiku` / `sonnet` / `opus` の別名指定で、
+  **別名がどの版に解決されるかは確かめていない**（現行世代の Haiku 5.5 / Sonnet 5.5 / Opus 5.5 と仮定した）
+- **git 履歴は読んでいない**（worktree の中から回したため、手引きの決まりで読まない）。
+  「いつ・どのモデル向けに入れたか」はコード中のコメントだけが根拠
+- 実行ログ（`logs/*.jsonl`）はこの worktree に無く、数えていない。transcript も読んでいない。コードもプロンプトも実行していない
+- 手引きの決まりで、`.env`・`.claude/settings.json`・MCP 設定は読んでいない
+
+**指摘（確からしさの高い順。どれも未修正・未計測）**
+
+1. **プロンプトが求める形と、コードが読む形が食い違っている**（中。モデルに依らない）。Sweep のプロンプトは
+   「detail の 1 行目に `FINDINGS: <件数>`、指摘が無ければ 2 行目に『指摘なし』」と書かせる
+   （`aidd-phase1.js:63`、`aidd-1-1-deep-task.js:60`）。一方コードは `detail === '指摘なし'` と**全文一致**で比べる
+   （`aidd-phase1.js:101`、`aidd-1-1-deep-task.js:263`、正本 `lib/phase1-result-classification.js:18`）。
+   指示どおりに返した「指摘なし」の detail は `FINDINGS: 0` で始まるので一致しない。読んだかぎりでは、
+   phase1 の `findingCount` は完走した軸の数になり、deep の 1 ラウンド目は必ず「新しい指摘あり」になる
+   （＝指摘が 0 件でも 3 ラウンド回りきる）。**実行記録では確かめていない**
+2. **phase1 の `capture-base-commit` に `agentType` が無い**（中）。`aidd-phase1.js:83`。`agentType` の無い呼び出しは
+   全ツール持ちになり、読み取り専用ガードも効かない（issue #791 で deep 側に付けた理由と同じ）。phase1 も停止①より前。
+   見張りの `scripts/check-workflow-agent-type.test.sh` は deep-task だけが対象。起動するのは baseCommit が渡されなかったときだけ
+3. **`effort` が 2 か所に別の値で書かれている**（計測の対象。値は変えない）。agent の frontmatter と呼び出し側で違う:
+   `adversarial-verify` は xhigh と medium（`aidd-1-1-deep-task.js:507`）、`judge-panel` は xhigh と low / high（同 668・700）、
+   `spec-drafter` は high と medium（同 346）。どちらが勝つかの記録が無い。あわせて、sweep 4 本と Find 5 本の
+   `effort: low` は、haiku には送られず no-op だった（2026-10-24 実測、本体 2.1.289）。Haiku 5.5 は effort を受け取る
+   （移行ガイド）ので、別名の解決先が変わっていれば、**同じ設定のまま挙動が変わっている**。移行ガイドは Haiku 5.5 の
+   low で「長いシステムプロンプトだと早く止まることがある」と書く。sweep recall の eval を今の版で取り直すまで分からない
+4. **上限の値が、今のモデルで測られていない**（計測の対象。値は変えない）。`DEFAULT_TOKEN_CAP` 2,000,000 / 2,500,000 と
+   `MIN_BUDGET_FOR_SWEEP_ROUND` 400,000 は、コメント自身が「実測の裏付けは薄い仮置き」と書く（2026-08 時点）。
+   `maxRounds` 3・`MAX_REVIEW_RETRIES` 3・プロンプト内の「3 回まで」も同じ。上限で止まった回を「上限で止まった」と
+   区別して返す作りは既にある（`tokenCapExceeded`・`sweepConverged`）ので、測るのは 1 run の消費トークンと
+   ラウンド数の分布
+5. **Spec Check の「それ以外は何もしないでください」と、reviewer の定義にある記録の指示が食い違う**（低。旗だけ）。
+   `aidd-phase2.js:194` と 203〜206 行のコメント。期待件数は片方（agent-progress）だけ外してある
+6. **Find の重複除去がタイトル先頭 30 字**（低。旗だけ）。`aidd-1-1-deep-task.js:460`。先頭が同じ別の指摘は落ちる。
+   件数はログに出るが、何が落ちたかは残らない
+
+**当てはまるが残すもの（手引きの keep list）**: 停止①②と deny-by-default のゲート（人が決める工程・安全の層）、
+読み取り専用ガードと Tree Guard、Spec / Manifest / Coverage Check（決まった基準との突合）、
+Find → Adversarial Verify（issue #796 に実測がある。ただし取り直しは要る）、integrator の `--local` 固定（壊れやすい操作の決まった手順）。
+4 観点の Review は「完成物への 1 回のチェック＋差し戻し」で、毎ステップの見張りではないので旗にしていない。
+
+**prompt-audit と重なるもの**: `judge-panel` の定義の採点基準と呼び出し側の 0〜100 点の食い違いは、
+前回の prompt-audit（issue #922）に既に入っている。こちらでは数えていない。
+
+**次にやること**: 1 と 2 はコードの直しで、issue にしてから直す（`.claude/workflows/` の変更なので eval の対象）。
+3 と 4 は計測で、費用が出る。5 と 6 は判断待ち。
