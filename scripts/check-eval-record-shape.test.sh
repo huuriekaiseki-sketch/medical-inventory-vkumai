@@ -106,9 +106,29 @@ assert_not_contains "$ROW1" '"noiseWidth"' "1 run の記録にノイズ幅を書
 EVAL_RUNS_REPO_DIR="$FX" EVAL_RUNS_FILE="$RUNS" record_eval_run "t" "set-holdout" 1 1 "$(date +%s)" "m"
 assert_contains "$(tail -n 1 "$RUNS")" '"split": "test"' "ディレクトリが無ければ -holdout の名前で test と決める"
 
+# fixture ごとの合格数と CLI の版（issue #947、2026-12-08）
+# WHY: 採用の判定を「同じ fixture どうしの比較」にするには、記録が fixture ごとの結果を持っていないと
+#      始まらない。CLI の版は、設定の違う回どうしを比べないための条件（モデルと同じ扱い）。
+EVAL_RUNS_REPO_DIR="$FX" EVAL_RUNS_FILE="$RUNS" EVAL_RUN_PASSES="2 1 2" \
+  EVAL_CASE_NAMES="$(printf 'case-1\ncase-2\ncase-1\ncase-2\ncase-1\ncase-2')" \
+  EVAL_CASE_PASSES="$(printf 'case-1\ncase-2\ncase-1\ncase-1\ncase-2')" \
+  EVAL_CLI_VERSION="2.1.289" \
+  record_eval_run "eval-sweep-recall" "sweep-x" 5 6 "$(date +%s)" "haiku"
+ROW_CASE="$(tail -n 1 "$RUNS")"
+assert_contains "$ROW_CASE" '"casePass": {"case-1": 3, "case-2": 2}' "fixture ごとの合格数（全 run の合算）を残す"
+assert_contains "$ROW_CASE" '"cliVersion": "2.1.289"' "CLI の版を残す"
+# 1 回も通らなかった fixture も 0 として残す（欄が無いことと 0 を混ぜない）
+EVAL_RUNS_REPO_DIR="$FX" EVAL_RUNS_FILE="$RUNS" \
+  EVAL_CASE_NAMES="$(printf 'case-1\ncase-2')" EVAL_CASE_PASSES="case-1" \
+  record_eval_run "eval-sweep-recall" "sweep-x" 1 2 "$(date +%s)" "haiku"
+ROW_ZERO="$(tail -n 1 "$RUNS")"
+assert_contains "$ROW_ZERO" '"casePass": {"case-1": 1, "case-2": 0}' "通らなかった fixture は 0 として残す"
+assert_not_contains "$ROW_ZERO" '"cliVersion"' "版が分からない回（モック）には欄を書かない（unknown と書かない）"
+assert_not_contains "$ROW1" '"casePass"' "内訳を渡さない呼び出しには欄を書かない"
+
 run_scan records "$RUNS"
 if [ "$SCAN_CODE" -eq 0 ]; then ok "recorder が書いた行は走査を通る（対照）"; else ng "recorder の出力を走査が落とした" "$SCAN_OUT"; fi
-if grep -qE "checked=3" <<<"$SCAN_OUT"; then ok "3 行とも新しい形として検査した"; else ng "検査した行数が合わない" "$SCAN_OUT"; fi
+if grep -qE "checked=5" <<<"$SCAN_OUT"; then ok "5 行とも新しい形として検査した"; else ng "検査した行数が合わない" "$SCAN_OUT"; fi
 
 # ---------------------------------------------------------------------------
 echo "=== scenario 5: 壊れた記録行は落ちる（RED 方向） ==="
@@ -143,6 +163,16 @@ cp "$RUNS" "$BAD"
 printf '{"timestamp":"%s","script":"t","fixtureSet":"s","pass":2,"total":2,"split":"mixed","runs":2,"runPass":[1,1],"noiseWidth":0}\n' "$TODAY" >> "$BAD"
 run_scan records "$BAD"
 assert_contains "$SCAN_OUT" "bad-split" "split が train / test 以外なら落ちる"
+
+cp "$RUNS" "$BAD"
+printf '{"timestamp":"%s","script":"t","fixtureSet":"s","pass":3,"total":4,"split":"train","runs":2,"runPass":[1,2],"noiseWidth":1,"casePass":{"case-1":2,"case-2":2}}\n' "$TODAY" >> "$BAD"
+run_scan records "$BAD"
+assert_contains "$SCAN_OUT" "casepass-sum" "fixture ごとの合格数の合計が pass と合わなければ落ちる"
+
+cp "$RUNS" "$BAD"
+printf '{"timestamp":"%s","script":"t","fixtureSet":"s","pass":3,"total":4,"split":"train","runs":2,"runPass":[1,2],"noiseWidth":1,"casePass":{"case-1":3,"case-2":0}}\n' "$TODAY" >> "$BAD"
+run_scan records "$BAD"
+assert_contains "$SCAN_OUT" "casepass-over-runs" "1 つの fixture の合格数が run 数を超えていれば落ちる"
 
 # 昔の形でも、cutoff より前の日付なら通す（過去の記録は書き換えない）
 cp "$RUNS" "$BAD"
@@ -186,10 +216,17 @@ if [ "$SCAN_CODE" -eq 0 ]; then ok "本当に持たない導入先は --allow-no
 # ---------------------------------------------------------------------------
 echo "=== scenario 7: ノイズ幅より大きい改善が train と test の両方にあるときだけ「採用」と書ける ==="
 # 4 行（変更前後 × train / test）の記録を手で作る。ts は引くための鍵
-mk_row() { # $1=file $2=ts $3=set $4=split $5=runPass(JSON) $6=pass $7=total $8=workflowsTree $9=extra(JSON の断片。先頭に , を付ける)
-  printf '{"timestamp":"%s","script":"eval-sweep-recall","fixtureSet":"%s","split":"%s","runs":3,"runPass":%s,"pass":%s,"total":%s,"passMean":%s,"noiseWidth":%s,"workflowsTree":"%s","agentsTree":"ag","fixturesTree":"fx","judgeBlob":"jb","model":"haiku","workflowsDirty":false,"agentsDirty":false%s}\n' \
+mk_row() { # $1=file $2=ts $3=set $4=split $5=runPass(JSON) $6=pass $7=total $8=workflowsTree $9=extra(JSON の断片。先頭に , を付ける) $10=casePass(JSON。省略時は pass を case-1 から順に詰める。"none" で欄ごと省く)
+  local case_pass="${10:-}"
+  if [ -z "$case_pass" ]; then
+    # fixture ごとの合格数（issue #947）。case 数 = total / 3 run。pass を case-1 から 3 ずつ詰める
+    case_pass="$(node -e 'const pass=Number(process.argv[1]),n=Number(process.argv[2])/3;let rest=pass;const o={};for(let i=1;i<=n;i++){const v=Math.min(3,rest);o["case-"+i]=v;rest-=v}process.stdout.write(JSON.stringify(o))' "$6" "$7")"
+  fi
+  local case_part=",\"casePass\":${case_pass}"
+  [ "$case_pass" = "none" ] && case_part=""
+  printf '{"timestamp":"%s","script":"eval-sweep-recall","fixtureSet":"%s","split":"%s","runs":3,"runPass":%s,"pass":%s,"total":%s,"passMean":%s,"noiseWidth":%s,"workflowsTree":"%s","agentsTree":"ag","fixturesTree":"fx","judgeBlob":"jb","model":"haiku","workflowsDirty":false,"agentsDirty":false%s%s}\n' \
     "$2" "$3" "$4" "$5" "$6" "$7" "$(node -e 'const a=JSON.parse(process.argv[1]);process.stdout.write(String(a.reduce((x,y)=>x+y,0)/a.length))' "$5")" \
-    "$(node -e 'const a=JSON.parse(process.argv[1]);process.stdout.write(String(Math.max(...a)-Math.min(...a)))' "$5")" "$8" "${9:-}" >> "$1"
+    "$(node -e 'const a=JSON.parse(process.argv[1]);process.stdout.write(String(Math.max(...a)-Math.min(...a)))' "$5")" "$8" "${9:-}" "$case_part" >> "$1"
 }
 GOODRUNS="$WORK/good-runs.jsonl"
 : > "$GOODRUNS"
@@ -278,6 +315,95 @@ run_decide adopted
 if [ "$DECIDE_CODE" -ne 0 ]; then ok "fixture の木が前後で違えば採用を拒む"; else ng "条件の違う回を比べて採用を書けた" "$DECIDE_OUT"; fi
 assert_contains "$DECIDE_OUT" "condition-mismatch" "条件の違いを名指しする"
 GOODRUNS="$SAVED_GOODRUNS"
+
+echo "=== scenario 7h: 採用の行に fixture ごとの差が残り、その場でも出る（issue #947） ==="
+# WHY(2026-12-08): 合計の平均だけだと「1 件が良くなり別の 1 件が悪くなった」が相殺されて見えない。
+#      変える前後を同じ fixture どうしで並べる（対応のある比較）。
+PAIRED="$WORK/paired-runs.jsonl"
+: > "$PAIRED"
+mk_row "$PAIRED" "2026-11-01T00:00:00Z" "sweep-x"         "train" "[1,1,1]" 3 9 "treeA" "" '{"case-1":3,"case-2":0,"case-3":0}'
+mk_row "$PAIRED" "2026-11-01T01:00:00Z" "sweep-x"         "train" "[3,3,3]" 9 9 "treeB" "" '{"case-1":3,"case-2":3,"case-3":3}'
+mk_row "$PAIRED" "2026-11-01T00:10:00Z" "sweep-x-holdout" "test"  "[0,0,0]" 0 3 "treeA"
+mk_row "$PAIRED" "2026-11-01T01:10:00Z" "sweep-x-holdout" "test"  "[1,1,1]" 3 3 "treeB"
+GOODRUNS="$PAIRED"
+rm -f "$DEC"
+run_decide adopted
+if [ "$DECIDE_CODE" -eq 0 ]; then ok "fixture ごとの内訳がそろっていれば採用を書ける（対照）"; else ng "正当な採用を拒んだ" "$DECIDE_OUT"; fi
+assert_contains "$(tail -n 1 "$DEC")" '{"case":"case-2","before":0,"after":3,"diff":3}' "fixture ごとの前後と差を行に残す"
+assert_contains "$(tail -n 1 "$DEC")" '{"case":"case-1","before":3,"after":3,"diff":0}' "変わらなかった fixture も残す（良くなった分だけを見せない）"
+assert_contains "$DECIDE_OUT" "train case-2: 0 → 3（+3）" "fixture ごとの差をその場でも出す"
+GOODRUNS="$SAVED_GOODRUNS"
+
+echo "=== scenario 7i: 合計は良くなったが悪くなった fixture がある → 名指しする（採用は拒まない） ==="
+# 拒むかどうかは人が決める値なので、ここでは「見えるようにする」まで（PR 本文の「レビューしてほしい点」）
+REGRESS="$WORK/regress-runs.jsonl"
+: > "$REGRESS"
+mk_row "$REGRESS" "2026-11-01T00:00:00Z" "sweep-x"         "train" "[1,1,1]" 3 9 "treeA" "" '{"case-1":3,"case-2":0,"case-3":0}'
+mk_row "$REGRESS" "2026-11-01T01:00:00Z" "sweep-x"         "train" "[2,2,2]" 6 9 "treeB" "" '{"case-1":0,"case-2":3,"case-3":3}'
+mk_row "$REGRESS" "2026-11-01T00:10:00Z" "sweep-x-holdout" "test"  "[0,0,0]" 0 3 "treeA"
+mk_row "$REGRESS" "2026-11-01T01:10:00Z" "sweep-x-holdout" "test"  "[1,1,1]" 3 3 "treeB"
+GOODRUNS="$REGRESS"
+rm -f "$DEC"
+run_decide adopted
+if [ "$DECIDE_CODE" -eq 0 ]; then ok "悪くなった fixture があっても、条件を満たせば採用は書ける"; else ng "採用を拒んだ" "$DECIDE_OUT"; fi
+assert_contains "$(tail -n 1 "$DEC")" '"regressed":["case-1"]' "悪くなった fixture を行に名指しで残す"
+assert_contains "$DECIDE_OUT" "悪くなった fixture があります: train case-1" "悪くなった fixture をその場で名指しする"
+GOODRUNS="$SAVED_GOODRUNS"
+
+echo "=== scenario 7j: 同じ fixture どうしで比べられない回は「採用」と書けない（RED 方向） ==="
+# (1) fixture ごとの内訳が無い記録（この欄を入れる前の recorder・手書き）
+NOCASE="$WORK/nocase-runs.jsonl"
+: > "$NOCASE"
+mk_row "$NOCASE" "2026-11-01T00:00:00Z" "sweep-x"         "train" "[1,1,1]" 3 6 "treeA" "" none
+mk_row "$NOCASE" "2026-11-01T01:00:00Z" "sweep-x"         "train" "[2,2,2]" 6 6 "treeB"
+mk_row "$NOCASE" "2026-11-01T00:10:00Z" "sweep-x-holdout" "test"  "[0,0,0]" 0 3 "treeA"
+mk_row "$NOCASE" "2026-11-01T01:10:00Z" "sweep-x-holdout" "test"  "[1,1,1]" 3 3 "treeB"
+GOODRUNS="$NOCASE"
+rm -f "$DEC"
+run_decide adopted
+if [ "$DECIDE_CODE" -ne 0 ]; then ok "fixture ごとの内訳が無い記録では採用を拒む"; else ng "内訳の無い記録で採用を書けた" "$DECIDE_OUT"; fi
+assert_contains "$DECIDE_OUT" "no-case-breakdown: beforeTrain" "内訳の無い行を名指しする"
+# (2) 前後で fixture の顔ぶれが違う（名前を変えた・足した）
+CASESET="$WORK/caseset-runs.jsonl"
+: > "$CASESET"
+mk_row "$CASESET" "2026-11-01T00:00:00Z" "sweep-x"         "train" "[1,1,1]" 3 6 "treeA" "" '{"case-1":3,"case-2":0}'
+mk_row "$CASESET" "2026-11-01T01:00:00Z" "sweep-x"         "train" "[2,2,2]" 6 6 "treeB" "" '{"case-1":3,"case-9":3}'
+mk_row "$CASESET" "2026-11-01T00:10:00Z" "sweep-x-holdout" "test"  "[0,0,0]" 0 3 "treeA"
+mk_row "$CASESET" "2026-11-01T01:10:00Z" "sweep-x-holdout" "test"  "[1,1,1]" 3 3 "treeB"
+GOODRUNS="$CASESET"
+rm -f "$DEC"
+run_decide adopted
+if [ "$DECIDE_CODE" -ne 0 ]; then ok "前後で fixture の顔ぶれが違えば採用を拒む"; else ng "顔ぶれの違う回を比べて採用を書けた" "$DECIDE_OUT"; fi
+assert_contains "$DECIDE_OUT" "case-set-mismatch: train" "顔ぶれの違いを名指しする"
+assert_contains "$DECIDE_OUT" "case-9" "どの fixture が片側にしか無いかを出す"
+GOODRUNS="$SAVED_GOODRUNS"
+
+echo "=== scenario 7k: 設定の違う回（モデル・CLI の版・run 数）は比べない（RED 方向） ==="
+# $1=書き換える sed 式（2 行目 = 変更後 train にだけ当てる） $2=期待する理由 $3=説明
+cond_case() {
+  local f="$WORK/cond-$RANDOM.jsonl"
+  : > "$f"
+  mk_row "$f" "2026-11-01T00:00:00Z" "sweep-x"         "train" "[1,1,1]" 3 6 "treeA" ',"cliVersion":"2.1.289"'
+  mk_row "$f" "2026-11-01T01:00:00Z" "sweep-x"         "train" "[2,2,2]" 6 6 "treeB" ',"cliVersion":"2.1.289"'
+  mk_row "$f" "2026-11-01T00:10:00Z" "sweep-x-holdout" "test"  "[0,0,0]" 0 3 "treeA" ',"cliVersion":"2.1.289"'
+  mk_row "$f" "2026-11-01T01:10:00Z" "sweep-x-holdout" "test"  "[1,1,1]" 3 3 "treeB" ',"cliVersion":"2.1.289"'
+  [ -n "$1" ] && sed -i.bak "2s/$1/" "$f"
+  GOODRUNS="$f"
+  rm -f "$DEC"
+  run_decide adopted
+  if [ -z "$2" ]; then
+    if [ "$DECIDE_CODE" -eq 0 ]; then ok "$3"; else ng "$3" "$DECIDE_OUT"; fi
+  else
+    if [ "$DECIDE_CODE" -ne 0 ]; then ok "$3"; else ng "$3（採用を書けてしまった）" "$DECIDE_OUT"; fi
+    assert_contains "$DECIDE_OUT" "$2" "理由を名指しする: $2"
+  fi
+  GOODRUNS="$SAVED_GOODRUNS"
+}
+cond_case "" "" "設定が 4 行とも同じなら採用を書ける（対照）"
+cond_case '"model":"haiku"/"model":"sonnet"' "condition-mismatch: train の model" "モデルが前後で違えば拒む"
+cond_case '"cliVersion":"2.1.289"/"cliVersion":"2.1.339"' "condition-mismatch: train の cliVersion" "CLI の版が前後で違えば拒む"
+cond_case ',"cliVersion":"2.1.289"/' "condition-mismatch: train の cliVersion" "片方だけ CLI の版が分からなければ拒む（同じと確かめられない）"
+cond_case '"runs":3,"runPass":\[2,2,2\]/"runs":2,"runPass":[3,3]' "condition-mismatch: train の runs" "run 数が前後で違えば拒む"
 
 echo "=== scenario 7f: 採用記録を後から改ざんしても読み直しで落ちる ==="
 # 1 run の記録しか無いのに「採用」と書かれた行（手書き）

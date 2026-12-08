@@ -416,6 +416,7 @@ EVAL_RUNS_LINE="$(tail -n 1 "$DUMMY_REPO/docs/agents/eval-runs.jsonl" 2>/dev/nul
 assert_contains "$EVAL_RUNS_LINE" '"pass": 4, "total": 4' "記録の pass / total も合算"
 assert_contains "$EVAL_RUNS_LINE" '"runs": 2' "run 数を記録"
 assert_contains "$EVAL_RUNS_LINE" '"runPass": [2, 2]' "run ごとの合格数を記録"
+assert_contains "$EVAL_RUNS_LINE" '"casePass": {"case-a": 2, "case-b": 2}' "fixture ごとの合格数（全 run の合算）を記録（issue #947）"
 assert_contains "$EVAL_RUNS_LINE" '"noiseWidth": 0' "ノイズ幅（最大 − 最小）を記録"
 assert_contains "$EVAL_RUNS_LINE" '"split": "train"' "held-out でないセットは train"
 # 不正な EVAL_RUNS は走らせる前に止める

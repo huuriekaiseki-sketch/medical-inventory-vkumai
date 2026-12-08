@@ -260,6 +260,7 @@ RUNS9="$(tail -n 1 "$DUMMY_REPO/docs/agents/eval-runs.jsonl")"
 assert_contains "$RUNS9" '"pass": 2, "total": 3' "記録の pass / total も合算（読む側の率が壊れない）"
 assert_contains "$RUNS9" '"runs": 3' "run 数を記録"
 assert_contains "$RUNS9" '"runPass": [1, 0, 1]' "run ごとの合格数を記録"
+assert_contains "$RUNS9" '"casePass": {"case-1": 2}' "fixture ごとの合格数（全 run の合算）を記録（issue #947）"
 assert_contains "$RUNS9" '"noiseWidth": 1' "ノイズ幅（最大 − 最小）を記録"
 assert_contains "$RUNS9" '"split": "train"' "held-out でないセットは train"
 # 回答本文は run ごとに別名で残る（1 run のときの名前は変えない）

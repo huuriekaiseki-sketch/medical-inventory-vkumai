@@ -169,6 +169,10 @@ LOOSE_HIT_COUNT=0
 MISS_LINES=""
 # run ごとの合格数（空白区切り）。記録の `runPass` / `noiseWidth` の元
 RUN_PASSES=""
+# fixture ごとの内訳（改行区切り。実行した case 名を run ごとに 1 行／合格した case 名を 1 行ずつ）。
+# 採用の判定が**同じ fixture どうしで**前後を比べるのに使う（issue #947）。bash 3.2 なので連想配列は使わない
+CASE_NAMES=""
+CASE_PASSES=""
 
 # 判定に使った回答本文の保存先。**採点器を直したとき、過去の回を測り直すために要る**。
 # 2026-09-10 まで判定後に捨てていたので、それ以前の回は永久に測り直せない。
@@ -206,6 +210,8 @@ for run_idx in $(seq 1 "$RUNS"); do
       continue
     fi
     TOTAL=$((TOTAL + 1))
+    CASE_NAMES="$CASE_NAMES$case_name
+"
     # WHY(配列をそのまま出さない、2026-09-10): expectedFilePathContains は文字列か配列。
     #      `jq -r` に配列を渡すと JSON のまま複数行で出て、MISS の理由が読めなくなる（実測）
     EXPECTED_PATH="$(jq -r '.expectedFilePathContains | if type == "array" then join(" / ") else . end' "$expected_file")"
@@ -311,6 +317,8 @@ for run_idx in $(seq 1 "$RUNS"); do
     EXPECT_NO_FINDING="$(jq -r '.expectNoFinding // false' "$expected_file")"
     if [ "$IS_HIT" = "true" ]; then
       HIT_COUNT=$((HIT_COUNT + 1))
+      CASE_PASSES="$CASE_PASSES$case_name
+"
       if [ "$EXPECT_NO_FINDING" = "true" ]; then
         echo "[${case_label}] HIT（陰性対照）: 欠陥の無いコードに指摘を出さなかった"
       else
@@ -363,6 +371,9 @@ EVAL_FINDINGS_UNREADABLE="$FINDINGS_UNREADABLE" \
 EVAL_LOOSE_PASS="$LOOSE_HIT_COUNT" \
 EVAL_DETAILS_DIR="$DETAILS_DIR" \
 EVAL_RUN_PASSES="$RUN_PASSES" \
+EVAL_CASE_NAMES="$CASE_NAMES" \
+EVAL_CASE_PASSES="$CASE_PASSES" \
+EVAL_CLI_VERSION="$(detect_cli_version "${EVAL_SWEEP_RECALL_AGENT_CMD:-}")" \
 EVAL_FIXTURE_SET_DIR="$FIXTURE_SET_DIR" \
 record_eval_run \
   "eval-sweep-recall" "$LAYER" "$HIT_COUNT" "$TOTAL" "$RUN_STARTED_AT" "$MODEL"

@@ -10,6 +10,7 @@
 #
 #      条件（judge の中身。ここには書き写さない——同じ問いに 2 か所が答えない。E-053）:
 #        4 行（変更前後 × train / test）すべてが 2 run 以上／各対で条件が同じ／未コミットのまま測った行が無い／
+#        4 行すべてに fixture ごとの合格数があり、各対で fixture の顔ぶれが同じ（issue #947）／
 #        train と test の両方で、合格数の平均の改善がノイズ幅（4 行の最大）より大きい
 #
 # 使い方:
@@ -84,6 +85,23 @@ VERDICT="$(node "$ENGINE" judge "$RUNS_FILE" \
 
 # 判定結果は環境変数で渡す（`printf ... |` のパイプは pipefail の下で結果が環境依存になる。C-050）
 ALLOWED="$(VERDICT="$VERDICT" node -e 'process.stdout.write(JSON.parse(process.env.VERDICT).allowed ? "true" : "false")')"
+
+# WHY(fixture ごとの差をその場で出す、2026-12-08・issue #947): 行には残るが、JSON 1 行の中の配列を
+#      その場で読む人はいない。合計が良くなっていても悪くなった fixture があるなら、**採用を書く前に**
+#      目に入る形で出す。拒むときにも出す（何が起きていたかは拒まれた回こそ要る）。
+#      悪化があっても拒まないのは、何件までを許すかが人の決める値だから（エンジンの限界に記載）。
+VERDICT="$VERDICT" node -e '
+const v = JSON.parse(process.env.VERDICT)
+const sign = (d) => (d > 0 ? "+" + d : d < 0 ? String(d) : "±0")
+const worse = []
+for (const name of ["train", "test"]) {
+  const side = v[name]
+  if (!side || !Array.isArray(side.cases)) continue
+  for (const c of side.cases) process.stdout.write(`  ${name} ${c.case}: ${c.before} → ${c.after}（${sign(c.diff)}）\n`)
+  for (const c of side.regressed || []) worse.push(`${name} ${c}`)
+}
+if (worse.length > 0) process.stdout.write(`record-eval-decision: 悪くなった fixture があります: ${worse.join(", ")}（合計の改善に隠れる。採用するかは中身を見て決める）\n`)
+'
 
 if [ "$DECISION" = "adopted" ] && [ "$ALLOWED" != "true" ]; then
   echo "record-eval-decision: この結果では「採用」と書けません。理由:" >&2
