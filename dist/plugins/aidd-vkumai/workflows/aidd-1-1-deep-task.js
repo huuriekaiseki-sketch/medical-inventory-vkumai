@@ -468,14 +468,31 @@ const findResults = await parallel(
 const allFindResults = findResults
   .map((r, i) => (r?.findings ?? []).map(f => ({ ...f, lens: FINDERS[i].lens })))
   .flat()
-const seen = new Set()
-const dedupedFindings = allFindResults.filter(f => {
-  const key = f.title.slice(0, 30)
-  if (seen.has(key)) return false
-  seen.add(key)
-  return true
-})
+// 重複除去（タイトルの先頭 30 字）。正本・単体テストは .claude/workflows/lib/find-dedup.js。
+// Workflow DSLはrequire不可のためインライン複製し、同期は find-dedup-sync.test.js が検証する。
+// WHY(issue #960): 先頭が同じで中身が別の指摘も落ちるのに、落とした件数しか残っていなかった。
+//      判定は変えず、落としたものを log と戻り値（findDedupDropped）に残す。
+function dedupeFindings(findings) {
+  const firstByKey = new Map()
+  const kept = []
+  const dropped = []
+  for (const f of findings) {
+    const key = f.title.slice(0, 30)
+    const first = firstByKey.get(key)
+    if (first) {
+      dropped.push({ title: f.title, lens: f.lens, severity: f.severity, keptTitle: first.title, keptLens: first.lens })
+      continue
+    }
+    firstByKey.set(key, f)
+    kept.push(f)
+  }
+  return { kept, dropped }
+}
+const { kept: dedupedFindings, dropped: findDedupDropped } = dedupeFindings(allFindResults)
 log(`Find完了: ${allFindResults.length}件 → dedup後 ${dedupedFindings.length}件`)
+for (const d of findDedupDropped) {
+  log(`Find dedup: [${d.lens}/${d.severity}] 「${d.title}」を落とした（残した側: [${d.keptLens}] 「${d.keptTitle}」）`)
+}
 
 // サーキットブレーカー: Adversarial Verifyは指摘件数に比例してopusエージェントが起動する
 // 最も単価の高いフェーズのため、直前に累計量を再確認する（Adversarial Verify の後ろにも
@@ -489,6 +506,7 @@ if (isDefaultCapExceeded(budget, DEFAULT_TOKEN_CAP)) {
     sweepBlockedAxes: lastRoundBlockedAxes,
     draftSpec,
     dedupedFindings,
+    findDedupDropped,
     blocked: true,
     blockedAt: 'Token Cap (before Adversarial Verify)',
     tokenCapExceeded: true,
@@ -572,6 +590,7 @@ if (isDefaultCapExceeded(budget, DEFAULT_TOKEN_CAP)) {
     sweepBlockedAxes: lastRoundBlockedAxes,
     draftSpec,
     dedupedFindings,
+    findDedupDropped,
     survived,
     findAvPrecision,
     blocked: true,
@@ -771,6 +790,7 @@ if (treeGuard.status === 'violated') {
     sweepConverged,
     draftSpec,
     survived,
+    findDedupDropped,
     gaps,
     synthesis,
     treeGuard,
@@ -796,6 +816,7 @@ return {
   winnerScore: winner?.avgScore,
   synthesis,
   findAvPrecision,
+  findDedupDropped,
   treeGuard,
   stats: buildStats(),
 }
